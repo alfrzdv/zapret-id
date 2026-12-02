@@ -219,6 +219,23 @@ function Invoke-ZidServiceAction {
             'SetStartAutomatic' { Set-Service -Name $script:ZidServiceName -StartupType Automatic -ErrorAction Stop }
             'SetStartManual' { Set-Service -Name $script:ZidServiceName -StartupType Manual -ErrorAction Stop }
             'StartService' { Start-ZidService -Confirm:$false }
+            # Aksi uninstall (Fase 6, U5).
+            'StopProcess' { Stop-Process -Id $item.Id -Force -ErrorAction SilentlyContinue }
+            'DeleteService' { Remove-ZidService -Confirm:$false }
+            'RemoveInstallRoot' { Remove-Item -LiteralPath $item.Path -Recurse -Force -ErrorAction Stop }
+            'StopDriver' {
+                # Driver yang nolak di-stop tetap dihapus di langkah berikutnya, terus ilang sesudah reboot.
+                $result = Invoke-ZidSc -Argument 'stop', $item.Name
+                if (@(0, 1060, 1062) -notcontains $result.ExitCode) {
+                    Write-ZidLog -Level Warn -Command $Command -Message ('sc.exe stop {0} gagal ({1}): {2}' -f $item.Name, $result.ExitCode, $result.Output)
+                }
+            }
+            'DeleteDriver' {
+                $result = Invoke-ZidSc -Argument 'delete', $item.Name
+                if (@(0, 1060, 1072) -notcontains $result.ExitCode) {
+                    throw ('sc.exe delete {0} gagal ({1}): {2}' -f $item.Name, $result.ExitCode, $result.Output)
+                }
+            }
             default { throw "aksi service nggak dikenal: $($item.Kind)" }
         }
         Write-ZidLog -Command $Command -Message ('{0} {1}: {2}' -f $item.Kind, $item.Target, $item.Description)
@@ -374,17 +391,41 @@ function Remove-ZidService {
     .NOTES
     Harus udah Stopped (Stop-ZidService duluan, urutan diatur plan). sc.exe aman di sini: argumennya
     cuma nama service, nggak ada tanda kutip (beda sama create/config, keputusan 2). Service yang lagi
-    dibuka program lain (services.msc) cuma ditandain hapus -> tunggu maks beberapa detik, terus lapor.
-    TODO(F6).
+    dibuka program lain (services.msc) cuma ditandain hapus (1072) -> tunggu maks TimeoutSeconds, terus
+    warning di log. Kode sc.exe: 1060 = nggak ada, 1072 = udah ditandain hapus.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [ValidateRange(1, 30)][int]$TimeoutSeconds = 5
     )
-    if ($PSCmdlet.ShouldProcess("service $script:ZidServiceName", 'hapus')) {
-        throw 'TODO(F6): Remove-ZidService'
+    if (-not (Get-ZidServiceState).Exists) { return }
+    if (-not $PSCmdlet.ShouldProcess("service $script:ZidServiceName", 'hapus')) { return }
+    $result = Invoke-ZidSc -Argument 'delete', $script:ZidServiceName
+    if (@(0, 1060, 1072) -notcontains $result.ExitCode) {
+        throw ('sc.exe delete {0} gagal ({1}): {2}' -f $script:ZidServiceName, $result.ExitCode, $result.Output)
     }
+    for ($i = 0; $i -lt $TimeoutSeconds * 4; $i++) {
+        if (-not (Get-ZidServiceState).Exists) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    Write-ZidLog -Level Warn -Command 'service' -Message ('service {0} ditandain hapus tapi masih kedaftar sesudah {1} detik (services.msc kebuka?), ilang sesudah ditutup / reboot' -f $script:ZidServiceName, $TimeoutSeconds)
+}
+
+function Invoke-ZidSc {
+    <#
+    .SYNOPSIS
+    Jalanin sc.exe System32 -> ExitCode + Output. Dipisah biar bisa di-mock.
+    .NOTES
+    Cuma buat argumen tanpa tanda kutip (stop/delete + nama service), lihat keputusan 2. Path dari known
+    folder, bukan $env:SystemRoot (alasan sama kayak Get-ZidInstallRoot).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string[]]$Argument
+    )
+    $exe = Join-Path -Path ([Environment]::GetFolderPath('System')) -ChildPath 'sc.exe'
+    $output = & $exe @Argument | Out-String
+    [pscustomobject]@{ ExitCode = [int]$LASTEXITCODE; Output = $output.Trim() }
 }
 
 function Get-ZidOwnWinwsProcess {
@@ -395,14 +436,19 @@ function Get-ZidOwnWinwsProcess {
     [pscustomobject[]] Id, Name, Path
     .NOTES
     Proses yang path-nya nggak kebaca (punya user lain, akses ditolak) dianggap BUKAN punya zid.
-    TODO(F6).
+    Root dikasih '\' di ujung, biar 'zapret-id-palsu\' nggak dianggap di dalam 'zapret-id'.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string[]]$Root
     )
-    throw 'TODO(F6): Get-ZidOwnWinwsProcess'
+    $prefixes = @($Root | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' })
+    foreach ($process in @(Get-Process -Name 'winws', 'winws2' -ErrorAction SilentlyContinue)) {
+        $path = [string]$process.Path
+        if (-not $path) { continue }
+        $mine = @($prefixes | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+        if ($mine) { [pscustomobject]@{ Id = [int]$process.Id; Name = [string]$process.Name; Path = $path } }
+    }
 }
 
 function Get-ZidDriverServiceState {
@@ -411,11 +457,15 @@ function Get-ZidDriverServiceState {
     Service driver WinDivert yang kedaftar: WinDivert, WinDivert14, monkey (usulan U4). Read-only.
     .OUTPUTS
     [pscustomobject[]] Name, State. Yang nggak kedaftar nggak ikut.
-    TODO(F6).
+    .NOTES
+    Win32_SystemDriver, bukan Get-Service: Get-Service di PS 5.1 nggak ngedaftar driver kernel.
     #>
     [CmdletBinding()]
     param()
-    throw 'TODO(F6): Get-ZidDriverServiceState'
+    $filter = "Name='WinDivert' OR Name='WinDivert14' OR Name='monkey'"
+    foreach ($driver in @(Get-CimInstance -ClassName Win32_SystemDriver -Filter $filter -ErrorAction SilentlyContinue)) {
+        if ($driver) { [pscustomobject]@{ Name = [string]$driver.Name; State = [string]$driver.State } }
+    }
 }
 
 function ConvertTo-ZidUninstallPlan {
@@ -423,12 +473,11 @@ function ConvertTo-ZidUninstallPlan {
     .SYNOPSIS
     Plan uninstall bagian service/engine/driver (DNS terpisah, lewat Restore-ZidDnsState). Murni.
     .NOTES
-    Urutan: StopService -> DeleteService -> StopProcess (winws zid yang nyisa) -> RemoveInstallRoot ->
-    [StopDriver -> DeleteDriver per service driver, kalau -RemoveDriver dan nggak ada stack lain].
-    Yang udah bersih nggak masuk plan, jadi uninstall kedua kalinya ngasih plan kosong (idempoten).
-    TODO(F6).
+    Urutan: StopService -> StopProcess (winws zid yang nyisa, biar file engine nggak kekunci) ->
+    DeleteService -> RemoveInstallRoot -> [StopDriver yang jalan -> DeleteDriver, kalau -RemoveDriver dan
+    nggak ada stack lain (U4)]. Yang udah bersih nggak masuk plan, jadi uninstall kedua kalinya ngasih
+    plan kosong (idempoten).
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][object]$State,
@@ -440,7 +489,31 @@ function ConvertTo-ZidUninstallPlan {
         # Stack WinDivert lain lagi jalan (Get-ZidConflict) -> driver nggak disentuh.
         [bool]$OtherStack
     )
-    throw 'TODO(F6): ConvertTo-ZidUninstallPlan'
+    $target = "service $script:ZidServiceName"
+    if ($State.Exists -and $State.State -ne 'Stopped') {
+        [pscustomobject]@{ Kind = 'StopService'; Target = $target; Description = 'stop' }
+    }
+    foreach ($process in $OwnProcess) {
+        [pscustomobject]@{
+            Kind = 'StopProcess'; Target = "proses $($process.Name) ($($process.Id))"
+            Description = 'kill winws punya zid yang nyisa'; Id = [int]$process.Id
+        }
+    }
+    if ($State.Exists) {
+        [pscustomobject]@{ Kind = 'DeleteService'; Target = $target; Description = 'hapus service' }
+    }
+    if ($InstallRootExists) {
+        [pscustomobject]@{ Kind = 'RemoveInstallRoot'; Target = $InstallRoot; Description = 'hapus salinan engine'; Path = $InstallRoot }
+    }
+    if (-not $RemoveDriver -or $OtherStack) { return }
+    foreach ($driver in $DriverService) {
+        if ($driver.State -ne 'Stopped') {
+            [pscustomobject]@{ Kind = 'StopDriver'; Target = "driver $($driver.Name)"; Description = 'stop driver'; Name = $driver.Name }
+        }
+    }
+    foreach ($driver in $DriverService) {
+        [pscustomobject]@{ Kind = 'DeleteDriver'; Target = "driver $($driver.Name)"; Description = 'hapus service driver'; Name = $driver.Name }
+    }
 }
 
 function Enable-ZidBypass {
@@ -660,23 +733,123 @@ function Uninstall-ZidAll {
     .SYNOPSIS
     Perintah `zid uninstall`: off + hapus service + dns off + opsional hapus driver WinDivert.
     .NOTES
-    TODO(F6), urutan:
-      1. Admin? Nggak -> Exit-ZidCommand + perintahnya.
-      2. Baca state: Get-ZidServiceState, Get-ZidOwnWinwsProcess (install root + vendor), Get-ZidConflict
-         (stack lain), Get-ZidDriverServiceState, Test-Path install root.
-      3. Plan = ConvertTo-ZidUninstallPlan. -WhatIf -> tampilin plan + rencana DNS, stop.
-      4. Invoke-ZidServiceAction -Command 'uninstall'.
-      5. DNS: Restore-ZidDnsState (usulan U2). Ada jaringan sisa -> '!' + nama jaringannya + `dns off`
-         di sana. Nggak ada backup -> '.' dns nggak pernah diubah zid.
-      6. Ringkasan: yang dihapus, yang disimpen (%ProgramData%\zapret-id, U3), driver bisa baru hilang
-         sesudah reboot. Plan kosong + nggak ada backup -> "udah bersih".
+    Usulan U1-U5 (disetujui Faris 2026-12-02). Cek admin di zid.ps1. Urutan: baca state -> plan
+    service/engine/driver -> jalanin -> DNS (tetap jalan walau langkah service gagal, biar DNS nggak
+    ketinggalan) -> ringkasan. Plan kosong + nggak ada backup DNS -> "udah bersih".
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '',
+        Justification = 'Nerusin -WhatIf ke Invoke-ZidServiceAction dan Restore-ZidDnsState, yang manggil ShouldProcess per aksi.')]
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [switch]$RemoveDriver
     )
-    $scope = if ($RemoveDriver) { 'service + DNS + driver WinDivert' } else { 'service + DNS' }
-    if ($PSCmdlet.ShouldProcess($scope, 'uninstall')) {
-        throw 'TODO(F6): Uninstall-ZidAll'
+    $mode = Get-ZidUiMode
+    $whatIf = [bool]$WhatIfPreference
+    function Write-Line([string]$Status, [string]$Text, [string[]]$Detail = @()) {
+        Write-ZidUi -Mode $mode -Segment (Format-ZidStatusLine -Status $Status -Text $Text -Detail @($Detail | Where-Object { $_ }) -Mode $mode)
+    }
+    function Write-Next([string]$Label, [string]$Command) {
+        Write-ZidUi -Mode $mode -Segment (Format-ZidNext -Label $Label -Command $Command -Mode $mode)
+    }
+    function Get-NetworkLabel([object]$Entry) {
+        $property = $Entry.PSObject.Properties['NetworkName']
+        if ($property -and $property.Value) { [string]$property.Value } else { [string]$Entry.InterfaceAlias }
+    }
+
+    # 1. State.
+    $state = Get-ZidServiceState
+    $installRoot = Get-ZidInstallRoot
+    $own = @(Get-ZidOwnWinwsProcess -Root $installRoot, (Get-ZidBundlePath))
+    $ownIds = @($own | ForEach-Object { $_.Id })
+    # winws punya zid yang nyisa bakal di-kill, jadi bukan "stack lain".
+    $stack = @(Get-ZidConflict | Where-Object {
+            $_.Kind -eq 'WinDivert' -and $_.Running -and -not ($_.Source -eq 'proses' -and $ownIds -contains $_.ProcessId)
+        })
+    $drivers = @(Get-ZidDriverServiceState)
+    $plan = @(ConvertTo-ZidUninstallPlan -State $state -OwnProcess $own -DriverService $drivers -InstallRoot $installRoot `
+            -InstallRootExists (Test-Path -LiteralPath $installRoot) -RemoveDriver ([bool]$RemoveDriver) -OtherStack ($stack.Count -gt 0))
+    $kinds = @($plan | ForEach-Object { $_.Kind })
+    $backup = Get-ZidDnsBackup
+    $dataRoot = Get-ZidDataRoot
+
+    if (-not $plan.Count -and -not $backup) {
+        Write-Line -Status Ok -Text 'udah bersih' -Detail 'service, engine, dan dns zid nggak ada'
+        Write-Line -Status Info -Text 'data disimpen' -Detail $dataRoot, 'hapus manual kalau udah nggak perlu'
+        return
+    }
+    if ($RemoveDriver -and $stack.Count) {
+        Write-Line -Status Warn -Text 'driver windivert nggak dihapus' -Detail (@($stack | ForEach-Object { $_.Name }) -join ', '), 'masih dipakai stack lain'
+    }
+    elseif ($RemoveDriver -and -not $drivers.Count) {
+        Write-Line -Status Info -Text 'service driver windivert udah nggak kedaftar' -Detail 'nggak ada yang dihapus'
+    }
+
+    # 2. Service, engine, driver.
+    $failed = New-Object -TypeName 'System.Collections.Generic.List[string]'
+    if ($plan.Count) {
+        $ok = $true
+        try {
+            Invoke-ZidServiceAction -Action $plan -Command 'uninstall' -WhatIf:$whatIf
+        }
+        catch {
+            $ok = $false
+            $failed.Add("service/engine: $($_.Exception.Message)")
+            Write-Line -Status Fail -Text 'service/engine gagal dihapus' -Detail $_.Exception.Message
+        }
+        if ($ok -and -not $whatIf) {
+            if ($kinds -contains 'DeleteService') {
+                if ((Get-ZidServiceState).Exists) {
+                    Write-Line -Status Warn -Text 'service ditandain hapus, masih kedaftar' -Detail 'tutup services.msc, atau ilang sesudah reboot'
+                }
+                else { Write-Line -Status Ok -Text 'service zapret-id dihapus' }
+            }
+            if ($kinds -contains 'RemoveInstallRoot') { Write-Line -Status Ok -Text 'salinan engine dihapus' -Detail $installRoot }
+            if ($kinds -contains 'DeleteDriver') { Write-Line -Status Info -Text 'driver windivert dihapus' -Detail 'bisa baru ilang sesudah reboot' }
+        }
+    }
+
+    # 3. DNS (U2): cuma jaringan yang lagi nyambung.
+    $left = @()
+    if ($backup) {
+        try {
+            # -WhatIf juga ngasih Remaining, jadi jaringan sisa bisa disebut sebelum beneran jalan.
+            $result = Restore-ZidDnsState -Backup $backup -WhatIf:$whatIf
+            if ($result) { $left = @($result.Remaining | Where-Object { $_ }) }
+            if (-not $whatIf) {
+                if ($result -and $result.Restored -gt 0) { Write-Line -Status Ok -Text 'dns jaringan ini dibalikin' }
+                else { Write-Line -Status Info -Text 'jaringan ini nggak diubah zid' }
+            }
+        }
+        catch {
+            $failed.Add("dns: $($_.Exception.Message)")
+            Write-Line -Status Fail -Text 'dns gagal dibalikin' -Detail $_.Exception.Message
+        }
+    }
+    else {
+        Write-Line -Status Info -Text 'dns nggak pernah diubah zid'
+    }
+
+    $names = @($left | ForEach-Object { Get-NetworkLabel $_ })
+    if ($whatIf) {
+        $dnsPlan = if ($backup) { 'dns jaringan ini dibalikin' } else { 'dns nggak disentuh' }
+        Write-Line -Status Info -Text '-WhatIf' -Detail "$($plan.Count) aksi service/engine", $dnsPlan, 'nggak ada yang diubah'
+        if ($names.Count) { Write-Line -Status Warn -Text 'jaringan lain masih pakai dns zid' -Detail ($names -join ', '), 'nggak kebalikin dari sini' }
+        return
+    }
+
+    # 4. Ringkasan.
+    Write-Line -Status Info -Text 'data disimpen' -Detail $dataRoot, 'hostlist, profil, log, backup'
+    if ($names.Count) {
+        Write-Line -Status Warn -Text 'jaringan lain masih pakai dns zid' -Detail ($names -join ', '), 'setelan dns wi-fi itu per jaringan'
+        Write-Next -Label "sambung ke $($names[0]), terus" -Command '.\zid.ps1 dns off'
+    }
+    if ($failed.Count) {
+        Write-Next -Label 'detail di log' -Command (Get-ZidLogPath)
+        Exit-ZidCommand -Message ('uninstall belum beres: ' + ($failed -join '; '))
+    }
+    Write-ZidLog -Command 'uninstall' -Message ('beres: {0} aksi service/engine, jaringan dns sisa: {1}' -f $plan.Count, $left.Count)
+    if (-not $left.Count) {
+        Write-Line -Status Ok -Text 'zid udah dicabut'
+        Write-Next -Label 'cek' -Command '.\zid.ps1 doctor'
     }
 }

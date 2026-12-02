@@ -48,6 +48,8 @@ BeforeDiscovery {
         'Get-ZidInstallRoot', 'ConvertTo-ZidServiceBinaryPath', 'Get-ZidServiceState', 'Test-ZidEngineCopy'
         'ConvertTo-ZidServicePlan', 'ConvertTo-ZidServiceStopPlan', 'Invoke-ZidServiceAction', 'Copy-ZidEngine'
         'Get-ZidServiceEvent', 'ConvertTo-ZidSiteSummary'
+        'Test-ZidProviderDns', 'Get-ZidDnsSummary', 'ConvertFrom-ZidServiceDescription', 'ConvertTo-ZidStatusAdvice'
+        'Get-ZidOwnWinwsProcess', 'Get-ZidDriverServiceState', 'ConvertTo-ZidUninstallPlan', 'Invoke-ZidSc'
     )
 }
 

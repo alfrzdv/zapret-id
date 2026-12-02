@@ -1,7 +1,7 @@
 # Service.Tests.ps1 -- Pester 5. Service.ps1. Service beneran butuh admin, jadi bagian sistem di-mock.
 
 BeforeAll {
-    foreach ($file in 'Ui', 'Log', 'Bundle', 'Strategy', 'Engine', 'Environment', 'Network', 'Blockcheck', 'Probe', 'Service') {
+    foreach ($file in 'Ui', 'Log', 'Bundle', 'Strategy', 'Engine', 'Environment', 'Network', 'Blockcheck', 'Probe', 'Dns', 'Service') {
         . (Join-Path $PSScriptRoot "..\src\$file.ps1")
     }
     $script:SavedEnv = @{ ZID_COLOR = $env:ZID_COLOR; ZID_ASCII = $env:ZID_ASCII; ZID_DATA_DIR = $env:ZID_DATA_DIR }
@@ -541,24 +541,232 @@ Describe 'Disable-ZidBypass (zid off)' {
 
 # Fase 6: belum diimplementasi. -Skip dicabut satu-satu pas diisi.
 Describe 'ConvertTo-ZidUninstallPlan (F6)' {
-    It 'service jalan + engine ada -> StopService, DeleteService, RemoveInstallRoot' -Skip {}
-    It 'udah bersih -> plan kosong (idempoten)' -Skip {}
-    It 'winws zid nyisa -> StopProcess per PID, cuma punya zid' -Skip {}
-    It '-RemoveDriver -> StopDriver + DeleteDriver per service driver yang ada' -Skip {}
-    It '-RemoveDriver + stack lain jalan -> driver nggak masuk plan' -Skip {}
-    It 'tanpa -RemoveDriver -> driver nggak disentuh' -Skip {}
+    BeforeAll {
+        function Get-Plan {
+            param([object]$State = (Get-FakeState), [object[]]$OwnProcess = @(), [object[]]$DriverService = @(),
+                [bool]$InstallRootExists = $true, [bool]$RemoveDriver = $false, [bool]$OtherStack = $false)
+            , @(ConvertTo-ZidUninstallPlan -State $State -OwnProcess $OwnProcess -DriverService $DriverService `
+                    -InstallRoot 'C:\Program Files\zapret-id' -InstallRootExists $InstallRootExists -RemoveDriver $RemoveDriver -OtherStack $OtherStack)
+        }
+        function Get-Driver([string]$Name, [string]$State = 'Running') { [pscustomobject]@{ Name = $Name; State = $State } }
+    }
+    It 'service jalan + engine ada -> StopService, DeleteService, RemoveInstallRoot' {
+        $plan = Get-Plan
+        Get-PlanKind $plan | Should -Be @('StopService', 'DeleteService', 'RemoveInstallRoot')
+        ($plan | Where-Object Kind -EQ 'RemoveInstallRoot').Path | Should -Be 'C:\Program Files\zapret-id'
+    }
+    It 'service udah Stopped -> nggak ada StopService' {
+        Get-PlanKind (Get-Plan -State (Get-FakeState -State 'Stopped')) | Should -Be @('DeleteService', 'RemoveInstallRoot')
+    }
+    It 'udah bersih -> plan kosong (idempoten)' {
+        (Get-Plan -State (Get-FakeState -Exists $false -State '') -InstallRootExists $false).Count | Should -Be 0
+    }
+    It 'winws zid nyisa -> StopProcess per PID, sebelum DeleteService (file engine nggak kekunci)' {
+        $own = @([pscustomobject]@{ Id = 11; Name = 'winws'; Path = 'a' }, [pscustomobject]@{ Id = 22; Name = 'winws2'; Path = 'b' })
+        $plan = Get-Plan -OwnProcess $own
+        Get-PlanKind $plan | Should -Be @('StopService', 'StopProcess', 'StopProcess', 'DeleteService', 'RemoveInstallRoot')
+        @($plan | Where-Object Kind -EQ 'StopProcess' | ForEach-Object Id) | Should -Be @(11, 22)
+    }
+    It '-RemoveDriver -> driver yang jalan di-stop dulu, semua yang kedaftar dihapus' {
+        $plan = Get-Plan -RemoveDriver $true -DriverService @((Get-Driver 'WinDivert'), (Get-Driver 'WinDivert14' 'Stopped'))
+        Get-PlanKind $plan | Should -Be @('StopService', 'DeleteService', 'RemoveInstallRoot', 'StopDriver', 'DeleteDriver', 'DeleteDriver')
+        @($plan | Where-Object Kind -EQ 'DeleteDriver' | ForEach-Object Name) | Should -Be @('WinDivert', 'WinDivert14')
+    }
+    It '-RemoveDriver + stack lain jalan -> driver nggak masuk plan (U4)' {
+        Get-PlanKind (Get-Plan -RemoveDriver $true -OtherStack $true -DriverService @(Get-Driver 'WinDivert')) |
+            Should -Be @('StopService', 'DeleteService', 'RemoveInstallRoot')
+    }
+    It 'tanpa -RemoveDriver -> driver nggak disentuh' {
+        Get-PlanKind (Get-Plan -DriverService @(Get-Driver 'WinDivert')) | Should -Not -Contain 'DeleteDriver'
+    }
 }
 
 Describe 'Get-ZidOwnWinwsProcess (F6)' {
-    It 'winws dari install root / vendor -> ikut' -Skip {}
-    It 'winws dari folder lain (stack lain) -> nggak ikut' -Skip {}
-    It 'path nggak kebaca -> nggak ikut' -Skip {}
+    BeforeEach {
+        Mock Get-Process {
+            @(
+                [pscustomobject]@{ Id = 1; Name = 'winws'; Path = 'C:\Program Files\zapret-id\zapret-winws\winws.exe' }
+                [pscustomobject]@{ Id = 2; Name = 'winws'; Path = 'C:\zid\vendor\zapret-win-bundle\blockcheck\zapret\nfq\winws.exe' }
+                [pscustomobject]@{ Id = 3; Name = 'winws'; Path = 'C:\flowseal\bin\winws.exe' }
+                [pscustomobject]@{ Id = 4; Name = 'winws2'; Path = 'C:\Program Files\zapret-id-palsu\winws2.exe' }
+                [pscustomobject]@{ Id = 5; Name = 'winws'; Path = $null }
+            )
+        }
+    }
+    It 'cuma winws dari install root / vendor zid (U1); stack lain, folder mirip, path nggak kebaca -> nggak ikut' {
+        $own = @(Get-ZidOwnWinwsProcess -Root 'C:\Program Files\zapret-id', 'C:\zid\vendor\zapret-win-bundle\')
+        @($own | ForEach-Object Id) | Should -Be @(1, 2)
+        Should -Invoke Get-Process -ParameterFilter { @($Name) -contains 'winws' -and @($Name) -contains 'winws2' }
+    }
 }
 
+Describe 'Get-ZidDriverServiceState (F6)' {
+    It 'service driver yang kedaftar -> Name + State, dari Win32_SystemDriver' {
+        Mock Get-CimInstance { [pscustomobject]@{ Name = 'WinDivert'; State = 'Running' } }
+        $d = @(Get-ZidDriverServiceState)
+        $d[0].Name | Should -Be 'WinDivert'
+        $d[0].State | Should -Be 'Running'
+        Should -Invoke Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_SystemDriver' -and $Filter -match 'WinDivert14' -and $Filter -match 'monkey' }
+    }
+    It 'nggak ada yang kedaftar -> kosong, bukan error (WinDivert nggak permanen)' {
+        Mock Get-CimInstance { }
+        @(Get-ZidDriverServiceState).Count | Should -Be 0
+    }
+}
+
+Describe 'Invoke-ZidServiceAction aksi uninstall (F6)' {
+    BeforeEach {
+        Mock Remove-ZidService { }
+        Mock Stop-Process { }
+        Mock Remove-Item { }
+        Mock Invoke-ZidSc { [pscustomobject]@{ ExitCode = 0; Output = '' } }
+        Mock Write-ZidLog { }
+    }
+    It 'plan uninstall dijalanin pakai fungsi yang bener' {
+        $plan = @(ConvertTo-ZidUninstallPlan -State (Get-FakeState -State 'Stopped') -OwnProcess @([pscustomobject]@{ Id = 7; Name = 'winws' }) `
+                -DriverService @([pscustomobject]@{ Name = 'WinDivert'; State = 'Running' }) -InstallRoot 'C:\Program Files\zapret-id' `
+                -InstallRootExists $true -RemoveDriver $true -OtherStack $false)
+        Invoke-ZidServiceAction -Action $plan -Command 'uninstall' -Confirm:$false
+        Should -Invoke Stop-Process -Times 1 -Exactly -ParameterFilter { $Id -eq 7 -and $Force }
+        Should -Invoke Remove-ZidService -Times 1 -Exactly
+        Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq 'C:\Program Files\zapret-id' -and $Recurse }
+        Should -Invoke Invoke-ZidSc -Times 1 -Exactly -ParameterFilter { ($Argument -join ' ') -eq 'stop WinDivert' }
+        Should -Invoke Invoke-ZidSc -Times 1 -Exactly -ParameterFilter { ($Argument -join ' ') -eq 'delete WinDivert' }
+    }
+    It 'stop driver gagal -> cuma warning, delete tetap jalan (driver bisa ilang sesudah reboot)' {
+        Mock Invoke-ZidSc { [pscustomobject]@{ ExitCode = 1052; Output = 'gagal' } } -ParameterFilter { $Argument[0] -eq 'stop' }
+        $plan = @([pscustomobject]@{ Kind = 'StopDriver'; Target = 'driver WinDivert'; Description = 'stop driver'; Name = 'WinDivert' }
+            [pscustomobject]@{ Kind = 'DeleteDriver'; Target = 'driver WinDivert'; Description = 'hapus'; Name = 'WinDivert' })
+        { Invoke-ZidServiceAction -Action $plan -Command 'uninstall' -Confirm:$false } | Should -Not -Throw
+        Should -Invoke Write-ZidLog -ParameterFilter { $Level -eq 'Warn' -and $Message -match '1052' }
+        Should -Invoke Invoke-ZidSc -Times 1 -Exactly -ParameterFilter { $Argument[0] -eq 'delete' }
+    }
+    It 'delete driver: udah nggak ada (1060) -> aman; error lain -> throw' {
+        $plan = @([pscustomobject]@{ Kind = 'DeleteDriver'; Target = 'driver WinDivert'; Description = 'hapus'; Name = 'WinDivert' })
+        Mock Invoke-ZidSc { [pscustomobject]@{ ExitCode = 1060; Output = '' } }
+        { Invoke-ZidServiceAction -Action $plan -Command 'uninstall' -Confirm:$false } | Should -Not -Throw
+        Mock Invoke-ZidSc { [pscustomobject]@{ ExitCode = 5; Output = 'Access is denied.' } }
+        { Invoke-ZidServiceAction -Action $plan -Command 'uninstall' -Confirm:$false } | Should -Throw '*5*'
+    }
+}
+
+Describe 'Remove-ZidService (F6)' {
+    BeforeEach {
+        Mock Write-ZidLog { }
+        Mock Start-Sleep { }
+    }
+    It 'service belum ada -> sc.exe nggak dipanggil' {
+        Mock Get-ZidServiceState { Get-FakeState -Exists $false -State '' }
+        Mock Invoke-ZidSc { }
+        Remove-ZidService -Confirm:$false
+        Should -Invoke Invoke-ZidSc -Times 0 -Exactly
+    }
+    It 'sc.exe delete sukses -> tunggu sampai ilang' {
+        $script:Polls = 0
+        Mock Get-ZidServiceState { $script:Polls++; Get-FakeState -Exists ($script:Polls -lt 3) -State 'Stopped' }
+        Mock Invoke-ZidSc { [pscustomobject]@{ ExitCode = 0; Output = '[SC] DeleteService SUCCESS' } }
+        Remove-ZidService -Confirm:$false
+        Should -Invoke Invoke-ZidSc -Times 1 -Exactly -ParameterFilter { ($Argument -join ' ') -eq 'delete zapret-id' }
+        $script:Polls | Should -Be 3
+    }
+    It 'ditandain hapus (1072) dan masih kedaftar sampai timeout -> warning, nggak throw' {
+        Mock Get-ZidServiceState { Get-FakeState -State 'Stopped' }
+        Mock Invoke-ZidSc { [pscustomobject]@{ ExitCode = 1072; Output = 'marked for deletion' } }
+        { Remove-ZidService -TimeoutSeconds 1 -Confirm:$false } | Should -Not -Throw
+        Should -Invoke Write-ZidLog -ParameterFilter { $Level -eq 'Warn' -and $Message -match 'ditandain hapus' }
+    }
+    It 'error lain -> throw bawa kode + pesan sc.exe' {
+        Mock Get-ZidServiceState { Get-FakeState -State 'Stopped' }
+        Mock Invoke-ZidSc { [pscustomobject]@{ ExitCode = 5; Output = 'Access is denied.' } }
+        { Remove-ZidService -Confirm:$false } | Should -Throw '*Access is denied*'
+    }
+}
+
+# Cek admin dilakuin zid.ps1 (perintah Admin = $true ditolak kecuali -WhatIf), bukan di sini.
 Describe 'Uninstall-ZidAll (F6)' {
-    It 'bukan admin -> berhenti + perintahnya' -Skip {}
-    It '-WhatIf -> nampilin plan + rencana dns, nggak ngubah apa-apa' -Skip {}
-    It 'backup dns masih punya jaringan lain -> dikasih tau nama jaringannya' -Skip {}
-    It '%ProgramData%\zapret-id nggak dihapus, path-nya ditampilin' -Skip {}
-    It 'kedua kalinya -> "udah bersih"' -Skip {}
+    BeforeEach {
+        $script:Root = Join-Path $TestDrive ('pf-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $script:Root)
+        Mock Get-ZidInstallRoot { $script:Root }
+        Mock Get-ZidBundlePath { 'C:\zid\vendor\zapret-win-bundle' }
+        Mock Get-ZidServiceState { Get-FakeState -State 'Stopped' -StartMode 'Manual' }
+        Mock Get-ZidOwnWinwsProcess { }
+        Mock Get-ZidConflict { }
+        Mock Get-ZidDriverServiceState { }
+        Mock Get-ZidDnsBackup { [pscustomobject]@{ adapters = @([pscustomobject]@{ NetworkName = 'rumah'; InterfaceAlias = 'Wi-Fi' }) } }
+        Mock Restore-ZidDnsState { [pscustomobject]@{ Restored = 1; Remaining = @() } }
+        Mock Invoke-ZidServiceAction { if (-not $WhatIfPreference) { Get-ZidServiceState | Out-Null } }
+        Mock Write-ZidLog { }
+    }
+    It 'jalur normal: service + engine dihapus, dns dibalikin, %ProgramData% disimpen dan path-nya ditampilin (U3)' {
+        # Sebelum uninstall service ada (Stopped), sesudahnya udah ilang.
+        $script:First = $true
+        Mock Get-ZidServiceState {
+            if ($script:First) { $script:First = $false; return (Get-FakeState -State 'Stopped') }
+            Get-FakeState -Exists $false -State ''
+        }
+        $run = Get-CommandRun { Uninstall-ZidAll -Confirm:$false }
+        $run.Error | Should -BeNullOrEmpty
+        Should -Invoke Invoke-ZidServiceAction -Times 1 -Exactly -ParameterFilter {
+            (@($Action | ForEach-Object Kind) -join ',') -eq 'DeleteService,RemoveInstallRoot' -and $Command -eq 'uninstall'
+        }
+        Should -Invoke Restore-ZidDnsState -Times 1 -Exactly
+        $run.Text | Should -Match 'service zapret-id dihapus'
+        $run.Text | Should -Match 'dns jaringan ini dibalikin'
+        $run.Text | Should -Match ([regex]::Escape($env:ZID_DATA_DIR))
+        $run.Text | Should -Match 'zid udah dicabut'
+    }
+    It '-WhatIf -> aksi service + dns dikirim pakai -WhatIf, nggak ada ringkasan "dihapus"' {
+        $run = Get-CommandRun { Uninstall-ZidAll -WhatIf }
+        Should -Invoke Invoke-ZidServiceAction -Times 1 -Exactly -ParameterFilter { $WhatIfPreference -or $WhatIf }
+        Should -Invoke Restore-ZidDnsState -Times 1 -Exactly -ParameterFilter { $WhatIfPreference -or $WhatIf }
+        $run.Text | Should -Match '-WhatIf'
+        $run.Text | Should -Not -Match 'dihapus'
+    }
+    It 'backup dns masih punya jaringan lain -> dikasih tau nama jaringannya + dns off (U2)' {
+        Mock Restore-ZidDnsState { [pscustomobject]@{ Restored = 1; Remaining = @([pscustomobject]@{ NetworkName = 'hotspot 3'; InterfaceAlias = 'Wi-Fi' }) } }
+        $run = Get-CommandRun { Uninstall-ZidAll -Confirm:$false }
+        $run.Text | Should -Match 'jaringan lain masih pakai dns zid - hotspot 3'
+        $run.Text | Should -Match 'sambung ke hotspot 3, terus: \.\\zid\.ps1 dns off'
+        $run.Text | Should -Not -Match 'zid udah dicabut'
+    }
+    It '-WhatIf + backup punya jaringan lain -> jaringan sisanya udah disebut' {
+        Mock Restore-ZidDnsState { [pscustomobject]@{ Restored = 1; Remaining = @([pscustomobject]@{ NetworkName = 'hotspot 3'; InterfaceAlias = 'Wi-Fi' }) } }
+        (Get-CommandRun { Uninstall-ZidAll -WhatIf }).Text | Should -Match 'jaringan lain masih pakai dns zid - hotspot 3'
+    }
+    It 'kedua kalinya -> "udah bersih", nggak ada aksi' {
+        Mock Get-ZidServiceState { Get-FakeState -Exists $false -State '' }
+        Remove-Item -LiteralPath $script:Root
+        Mock Get-ZidDnsBackup { $null }
+        $run = Get-CommandRun { Uninstall-ZidAll -Confirm:$false }
+        $run.Text | Should -Match 'udah bersih'
+        Should -Invoke Invoke-ZidServiceAction -Times 0 -Exactly
+        Should -Invoke Restore-ZidDnsState -Times 0 -Exactly
+    }
+    It 'service gagal dihapus -> dns TETAP dibalikin, perintah gagal (ZidHandled)' {
+        Mock Invoke-ZidServiceAction { throw 'sc.exe delete zapret-id gagal (5): Access is denied.' }
+        $run = Get-CommandRun { Uninstall-ZidAll -Confirm:$false }
+        Should -Invoke Restore-ZidDnsState -Times 1 -Exactly
+        $run.Text | Should -Match 'service/engine gagal dihapus'
+        $run.Error.FullyQualifiedErrorId | Should -Be 'ZidHandled'
+    }
+    It '-RemoveDriver + stack lain jalan -> driver dilewatin + peringatan; winws punya zid nggak dihitung stack lain' {
+        Mock Get-ZidOwnWinwsProcess { [pscustomobject]@{ Id = 7; Name = 'winws'; Path = 'x' } }
+        Mock Get-ZidDriverServiceState { [pscustomobject]@{ Name = 'WinDivert'; State = 'Running' } }
+        Mock Get-ZidConflict {
+            [pscustomobject]@{ Kind = 'WinDivert'; Source = 'proses'; Name = 'winws'; Running = $true; ProcessId = 7 }
+            [pscustomobject]@{ Kind = 'WinDivert'; Source = 'service'; Name = 'GoodbyeDPI'; Running = $true; ProcessId = $null }
+        }
+        $run = Get-CommandRun { Uninstall-ZidAll -RemoveDriver -Confirm:$false }
+        $run.Text | Should -Match 'driver windivert nggak dihapus - GoodbyeDPI'
+        Should -Invoke Invoke-ZidServiceAction -ParameterFilter { @($Action | Where-Object Kind -Like '*Driver').Count -eq 0 }
+    }
+    It '-RemoveDriver, cuma winws punya zid -> driver ikut dihapus, info reboot' {
+        Mock Get-ZidOwnWinwsProcess { [pscustomobject]@{ Id = 7; Name = 'winws'; Path = 'x' } }
+        Mock Get-ZidDriverServiceState { [pscustomobject]@{ Name = 'WinDivert'; State = 'Running' } }
+        Mock Get-ZidConflict { [pscustomobject]@{ Kind = 'WinDivert'; Source = 'proses'; Name = 'winws'; Running = $true; ProcessId = 7 } }
+        $run = Get-CommandRun { Uninstall-ZidAll -RemoveDriver -Confirm:$false }
+        Should -Invoke Invoke-ZidServiceAction -ParameterFilter { @($Action | Where-Object Kind -EQ 'DeleteDriver').Count -eq 1 }
+        $run.Text | Should -Match 'reboot'
+    }
 }

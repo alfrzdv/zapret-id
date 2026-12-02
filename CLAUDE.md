@@ -234,7 +234,11 @@ Semua profil desync **wajib** dibatasi `--hostlist=` (hostlist Faris). Jangan pe
 - Service tetap pakai profil jaringan waktu `on` dijalanin, termasuk sesudah reboot di jaringan lain. Ganti otomatis: Fase 7.
 - winws nanganin `SERVICE_CONTROL_STOP`, jadi `Stop-Service zapret-id` berhenti bersih.
 - **Sebelum install**: deteksi stack lain yang pegang WinDivert: service `winws1`, `winws2`, `zapret` (Flowseal), `GoodbyeDPI`, proses `winws.exe`/`winws2.exe`/`goodbyedpi.exe`. Kalau ada → stop, kasih tau Faris, jangan lanjut. **Cuma boleh satu stack.**
-- **Uninstall**: `Stop-Service` → tunggu `Stopped` → `sc.exe delete zapret-id` → `taskkill /IM winws.exe /IM winws2.exe /F` (abaikan "not found") → kalau `-RemoveDriver`: `sc.exe stop WinDivert`, `sc.exe delete WinDivert` (+ `WinDivert14`, `monkey` kalau ada). Bilang ke Faris: driver bisa baru hilang setelah reboot.
+- **Uninstall** (keputusan Fase 6, disetujui Faris 2026-12-02): semua lewat plan (`ConvertTo-ZidUninstallPlan`), jadi `-WhatIf` nampilin persis yang bakal dihapus.
+  1. Stop service → kill `winws`/`winws2` yang exe-nya di install root atau `vendor\` zid → `sc.exe delete zapret-id` → hapus `%ProgramFiles%\zapret-id`. **Bukan** `taskkill /IM winws.exe`: itu ikut matiin stack lain (Flowseal dkk), padahal stack lain nggak boleh di-kill.
+  2. `-RemoveDriver`: `sc.exe stop` (kalau jalan) + `sc.exe delete` buat `WinDivert`, `WinDivert14`, `monkey` yang kedaftar. Service driver yang nggak kedaftar itu normal (§13). Ada stack lain yang jalan → driver dilewatin + `!`. Driver bisa baru hilang setelah reboot.
+  3. DNS: `Restore-ZidDnsState`, jadi cuma jaringan yang lagi nyambung yang dibalikin. Jaringan lain yang masih di backup disebut namanya + suruh `dns off` di sana. Langkah DNS tetap jalan walau langkah service gagal.
+  4. `%ProgramData%\zapret-id` (hostlist, profil, log, backup) **disimpen**, path-nya ditampilin.
 
 ---
 
@@ -324,6 +328,12 @@ Tambahan dari data asli 2026-12-01:
   - Preset/kandidat cuma lolos kalau 10/10. Berhentinya di gagal pertama, jadi preset jelek tetap cepet. Peluang lolos kebetulan 0,3¹⁰ ≈ 0,0006%. Sebelumnya pakai 3×, peluangnya 2,7% per preset, dan P3b sempat kesimpen gara-gara itu.
   - Baseline tanpa bypass dan verifikasi `on` jalanin 10 percobaan penuh (`-AllAttempts`), terus nampilin `x/10 ok`. Berhenti duluan kalau kena `DNS_BLOCKED` atau `TIMEOUT`.
 - curl `7` dengan DNS bener → `IP_BLOCKED?`. Kalau curl `7` karena DNS ngasih IP blokir, itu ketangkep duluan sebagai `DNS_BLOCKED`.
+
+`zid status` (keputusan Fase 6, disetujui Faris 2026-12-02):
+- Tiap domain di hostlist dites **3×** pakai `-AllAttempts` (`$script:ZidStatusAttempts`), tampil `x/3 ok`. Status cuma buat cek cepet. Aturan 10/10 tetap dipakai buat milih strategi.
+- Profil yang dipakai service dibaca dari Description service. Kalau beda sama key jaringan sekarang, muncul `!` + saran `on`.
+- Satu saran per status (`ConvertTo-ZidStatusAdvice`): `DNS_BLOCKED` → `dns on` (saran lain ditahan, DNS dulu); `DPI_RESET`/`HTTP_REDIRECT` → `on` kalau service mati, `probe` kalau service jalan; `IP_BLOCKED?` → zid nggak bisa (butuh VPN/proxy); `TIMEOUT` → `dns status`.
+- Log yang gagal ditulis karena akses ditolak (log harian dibikin proses admin, user biasa cuma bisa baca) = diem, tanpa `!`.
 
 `Invoke-ZidPresetProbe`:
 1. Cek tanpa winws dulu. Kalau semua `OK`, jaringan ini nggak butuh bypass (profil kosong disimpen). Kalau ada `DNS_BLOCKED`, berhenti dan suruh `dns on` (winws nggak bisa benerin DNS).
@@ -455,6 +465,7 @@ Tiap fase: skeleton + TODO dulu → Faris review → implementasi → test lokal
   - ✓ Fix: Faris pasang policy `DnsOverHttpsMode=secure` + `DnsOverHttpsTemplates=https://security.cloudflare-dns.com/dns-query` di key yang sama (dicek di registry 2026-12-02, Faris lapor beres). Balikin: `Remove-ItemProperty` dua nilai itu. Ide fitur (belum disetujui): zid ngatur DoH browser lewat policy.
 - ✓ **2026-12-02, reboot sesudah `off` lolos:** `off` 2026-12-01 22:32, boot 2026-12-02 09:26. Service `Stopped` + `Manual`, nggak ada proses `winws`, dan event log SCM nggak nyatet start `zapret-id` sesudah boot.
 - **2026-12-02, service driver `WinDivert` nggak permanen:** event 7045 nyatet `WinDivert` di-install 2× (13:52 dari `blockcheck\zapret\nfq\`, 22:17 dari `%ProgramFiles%\zapret-id\zapret-winws\`), tapi sesudah reboot `Get-Service WinDivert` nggak nemu apa-apa. Buat `uninstall -RemoveDriver` (Fase 6): service driver yang nggak ada itu kondisi normal, bukan error.
+- ✓ **2026-12-02, Fase 6 dicoba non-admin di mesin Faris (Wi-Fi rumah 5 GHz):** `status` jalan (service mati, DoH aktif, domain uji `OK 3/3`). `uninstall -RemoveDriver -WhatIf`: plan 2 aksi (hapus service, hapus salinan engine), service driver WinDivert nggak kedaftar, DNS cuma jaringan sekarang, 2 jaringan sisa di backup disebut. Sesudahnya service tetap `Stopped`/`Manual` dan `%ProgramFiles%\zapret-id` masih ada. `uninstall` beneran (admin) belum.
 - winws1 v72.12 dukung `--debug=0|1|syslog|@<filename>`. Isi log-nya antara lain `dpi desync src=... dst=...`, `sending fake[...]`, `multisplit pos`, dan `matching desync profile not found`. Bisa dipakai buat ngebuktiin winws mode service nge-desync tanpa nunggu strategi yang ampuh.
 - **Jaringan rumah Faris (2026-12-01, 1 sampel):** domain yang diblok DNS tembus semua tes (http/tls1.2/tls1.3) tanpa bypass setelah DoH. Belum ketemu blokir DPI di jaringan ini. Coba hotspot HP (Telkomsel/XL/Tri) buat ngetes DPI.
 - Parser `netsh interface tcp show global` (`ConvertFrom-ZidTcpGlobal`) ngasih `unknown` di Win11 26300, padahal blockcheck nyalain timestamps. Regex-nya kebukti bener lawan teks asli (`RFC 1323 Timestamps : enabled/disabled`, 2026-12-01). Dugaan penyebabnya output netsh ter-redirect jadi UTF-16 yang ke-decode IBM437 (ada NUL), jadi sekarang NUL dibuang dulu. ✓ **Dikonfirmasi 2026-12-01:** setelah fix, `Get-ZidTcpTimestamp` di mesin Faris ngasih `disabled` (sesuai state). Cadangan lewat baris log `enabling tcp timestamps` tetap dipertahanin.
