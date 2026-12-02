@@ -76,6 +76,7 @@ zapret-id/
 │   ├── Bundle.ps1            # Install-ZidBundle, Test-ZidBundle (hash + Authenticode)
 │   ├── Network.ps1           # Get-ZidActiveAdapter, Get-ZidNetworkKey
 │   ├── Dns.ps1               # Enable-ZidSecureDns, Disable-ZidSecureDns, Test-ZidDoh, Backup/Restore
+│   ├── Browser.ps1           # Enable/Disable-ZidBrowserDns, Get-ZidBrowserDnsStatus (Secure DNS Chrome+Edge lewat policy)
 │   ├── Probe.ps1             # Test-ZidSite, Invoke-ZidPresetProbe
 │   ├── Blockcheck.ps1        # Invoke-ZidBlockcheck, ConvertFrom-ZidBlockcheckLog
 │   ├── Strategy.ps1          # ConvertTo-ZidWinwsArgument, Select-ZidBestStrategy
@@ -101,6 +102,7 @@ hostlist.txt         # domain target, satu per baris, diisi Faris
 profiles\<networkKey>.json   # strategi terpilih per jaringan
 backup\dns-backup.json, backup\doh-<guid8>.reg, backup\dns-snapshot-<guid8>.txt   # belum di-restore
 backup\restored-<waktu>\     # backup yang udah dipakai dns off / rollback
+backup\browser\browser-backup.json   # policy Secure DNS Chrome/Edge sebelum `browser on` (subfolder: dns off terakhir mindahin semua FILE di backup\)
 logs\zid-YYYYMMDD.log, logs\blockcheck-<timestamp>.log
 winws-args\<networkKey>.txt  # argumen winws final, satu per baris (CATATAN; @file rusak di bundle ini, lihat §7)
 probe\hostlist-probe.txt     # hostlist sementara waktu uji preset/kandidat
@@ -119,11 +121,14 @@ fake\*.bin                   # fake payload yang dirujuk strategi blockcheck
 | `zid dns on [-Provider <id>]` | ya | Backup → probe kandidat DoH → aktifkan yang tembus → verifikasi. |
 | `zid dns off` | ya | Restore dari backup. Idempoten. |
 | `zid dns status` | tidak | Provider aktif, DohFlags per adapter, hasil uji resolve. |
+| `zid browser on [-Provider <id>] [-Strict]` | ya | Policy `DnsOverHttpsMode` + `DnsOverHttpsTemplates` Chrome + Edge (HKLM), berlaku di semua jaringan. Default `automatic`, `-Strict` = `secure` (cuma kalau probe DoH tembus). Backup dulu. |
+| `zid browser off` | ya | Balikin policy browser dari backup. Idempoten. |
+| `zid browser status` | tidak | Isi policy Secure DNS Chrome + Edge. |
 | `zid probe [-Full] [-Domains a,b]` | ya | Coba preset cepat; kalau semua gagal atau `-Full`, jalanin blockcheck. Simpan profil untuk jaringan sekarang. |
 | `zid on [-WinwsLog]` | ya | Install/start service pakai profil jaringan sekarang, dikunci ke jaringan itu (`--nlm-filter`, §7). Kalau belum ada profil, suruh `probe` dulu. `-WinwsLog` masang `--debug=@<data>\logs\winws-debug.log` (log tiap koneksi, cepet gede), dan `on` tanpa opsi itu nyabut lagi. |
 | `zid off` | ya | Stop service (DNS tetap). |
 | `zid status` | tidak | Service jalan? Jaringan apa? Uji tiap domain di hostlist → `OK` / `DNS_BLOCKED` / `DPI_RESET` / `HTTP_REDIRECT` / `IP_BLOCKED?` / `TIMEOUT`. |
-| `zid uninstall [-RemoveDriver]` | ya | `off` + hapus service + `dns off` + opsional hapus driver WinDivert. |
+| `zid uninstall [-RemoveDriver]` | ya | `off` + hapus service + `dns off` + `browser off` + opsional hapus driver WinDivert. |
 
 Semua perintah yang ngubah sistem: `[CmdletBinding(SupportsShouldProcess)]`, jadi `-WhatIf` wajib jalan dan nampilin apa yang bakal diubah.
 
@@ -148,6 +153,9 @@ Fakta (sumber: MS Learn, woshub, helgeklein/Win-DNS-DoH-PoSh):
   Pakai `2` + `DohTemplate` untuk provider non-bawaan, karena DDR bisa menimpa template "automatic".
 - Habis itu `Clear-DnsClientCache`. Restart Dnscache nggak perlu.
 - ⚠️ DoH Windows **cuma** berlaku buat aplikasi yang pakai resolver Windows. Browser Chromium/Firefox punya DNS client sendiri, dan karena ISP ngebajak port 53 ke IP mana pun, browser harus diset Secure DNS sendiri (lihat §13, temuan 2026-12-01).
+  - **`zid browser on` (2026-12-02, Faris milih "cara 1"):** zid nulis policy `DnsOverHttpsMode` + `DnsOverHttpsTemplates` (REG_SZ) ke `HKLM\SOFTWARE\Policies\Google\Chrome` dan `...\Microsoft\Edge`, view 64-bit. Ini berlaku di semua jaringan, jadi situs yang cuma diblok DNS kebuka di mana pun tanpa `dns on` per jaringan. Keputusan B1–B5 ada di header `src/Browser.ps1`.
+  - Default `automatic`: kata learn.microsoft.com, artinya "with insecure fallback", dan template yang diisi itu yang dipakai. Sejalan sama `dns on` yang nolak DoH strict kalau resolver nggak tembus.
+  - Firefox belum diatur (policy-nya beda format). Cuma ada instruksi manual.
 - **Jangan pakai** `EnableAutoDoh` (knob Insider 2020, udah nggak berlaku). **Jangan sentuh** policy `DoHPolicy`.
 
 ### `config/doh-providers.json` (kandidat, urutan prioritas)
@@ -480,6 +488,10 @@ Tiap fase: skeleton + TODO dulu → Faris review → implementasi → test lokal
   - Ini ngejelasin: semua "strategi tembus" di hotspot = DPI lagi bocor (3/10, 6/10, datang berkelompok), irisan tls1.2 ∩ tls1.3 nol, strategi beda total tiap run, P2/P3 `TIMEOUT`, SYN-ACK TTL 253, MSS 536, sama FIN sebelum ClientHello.
   - Situs uji nggak punya record HTTPS di DNS (nggak ada ECH/HTTP3), dan servernya `ddos-guard`. Jadi di Telkomsel **zid nggak bisa bantu situs ini**. Pilihan realistisnya VPN/proxy (di luar scope) atau pakai jaringan lain.
   - Script uji: `tcp-probe.ps1` (scratchpad sesi 2026-12-02, belum masuk repo).
+- **2026-12-02, `zid browser on/off/status` (fitur sesudah Fase 7):** Faris pengen "web yang diblok otomatis kebuka" di Wi-Fi rumah, di Chrome + Edge. Dites non-admin di mesin Faris:
+  - `browser status`: Chrome `secure` + template (dipasang manual siang tadi), Edge nggak diatur policy.
+  - `browser on -WhatIf`: probe `cloudflare-security` tembus, plan 3 aksi (Chrome mode → `automatic`, Edge mode + template).
+  - **Belum:** `browser on` beneran (admin). UAC yang dibuka Claude ke-cancel.
 - **Fase 7, belum dites di mesin asli:** (1) winws service (SYSTEM) nerima `--nlm-filter=<nama NLM>` yang ada spasinya, dan namanya cocok sama `Get-NetConnectionProfile.Name`. (2) winws beneran diem di jaringan lain dan nyala lagi pas balik. Cara cek: `on -WinwsLog` di hotspot → pindah ke Wi-Fi rumah → balik, terus liat `winws-debug.log`. Pesan winws v72.12 (dari string di binary): `LOGICAL NETWORK FILTER:`, `logical network is not present. waiting it to appear.`, `logical network now present`, `logical network disappeared. deinitializing windivert.`. Jadi di jaringan lain WinDivert dilepas, nggak cuma dibiarin lewat. Kalau nama nggak cocok, winws nunggu terus dan bypass nggak pernah aktif. Cadangannya: GUID dari `winws --nlm-list`.
   - ✓ 2026-12-02 (non-admin): `on -WhatIf` di Wi-Fi rumah 5 GHz yang belum punya profil → `belum ada profil buat jaringan ini` + saran `probe`.
   - **2026-12-02 14:07, checkpoint Fase 7 putaran 1** (`on -WinwsLog` di hotspot, dibaca dari log):

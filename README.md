@@ -29,13 +29,14 @@ Benerin DNS dulu, baru DPI. Di jaringan yang cuma blokir DNS (contohnya Wi-Fi ru
 # isi domain yang mau dibuka, satu per baris
 Add-Content -LiteralPath "$env:ProgramData\zapret-id\hostlist.txt" -Value 'situs.example'
 
-.\zid.ps1 dns on     # (admin) DoH sistem
+.\zid.ps1 dns on     # (admin) DoH sistem, buat jaringan ini
+.\zid.ps1 browser on # (admin) Secure DNS Chrome + Edge, berlaku di semua jaringan
 .\zid.ps1 probe      # (admin) cari strategi buat jaringan ini, simpen profilnya
 .\zid.ps1 on         # (admin) pasang service pakai profil itu
 .\zid.ps1 status     # uji tiap domain di hostlist
 ```
 
-Abis `dns on`, set juga **Secure DNS di browser** (lihat [Browser](#browser)). Kalau `probe` bilang jaringan ini nggak butuh bypass, `on` nggak perlu.
+Di jaringan yang cuma ngeblok DNS, `dns on` + `browser on` udah cukup buat **semua** situs, tanpa daftar. Kalau `probe` bilang jaringan ini nggak butuh bypass, `on` nggak perlu.
 
 ## Perintah
 
@@ -46,11 +47,14 @@ Abis `dns on`, set juga **Secure DNS di browser** (lihat [Browser](#browser)). K
 | `dns on [-Provider <id>]` | ya | Probe resolver DoH → backup → pasang → verifikasi (port 53 diblok sementara). Gagal → rollback otomatis |
 | `dns off` | ya | Balikin DNS jaringan ini dari backup |
 | `dns status` | | Provider aktif, `DohFlags`, uji resolve |
+| `browser on [-Provider <id>] [-Strict]` | ya | Secure DNS Chrome + Edge lewat policy, berlaku di semua jaringan. Default `automatic` (DoH gagal → mundur ke DNS biasa). `-Strict` = `secure`, cuma dipasang kalau DoH tembus |
+| `browser off` | ya | Balikin policy browser persis kayak sebelum zid |
+| `browser status` | | Isi policy Secure DNS Chrome + Edge |
 | `probe [-Full] [-Domains a,b]` | ya | Preset cepat dulu, blockcheck kalau gagal semua. Strategi harus lolos 10/10 di trafik asli |
 | `on [-WinwsLog]` | ya | Pasang + start service `zapret-id`, dikunci ke jaringan profilnya. `-WinwsLog` nyatet tiap koneksi ke `logs\winws-debug.log` (cepet gede, `on` biasa nyabut lagi) |
 | `off` | ya | Stop service, startup jadi manual. DNS nggak disentuh |
 | `status` | | Service, jaringan, DoH, uji tiap domain 3× (`OK` / `DNS_BLOCKED` / `DPI_RESET` / `HTTP_REDIRECT` / `IP_BLOCKED?` / `TIMEOUT`) + saran |
-| `uninstall [-RemoveDriver]` | ya | Hapus service + salinan engine, balikin DNS jaringan ini, opsional hapus driver WinDivert |
+| `uninstall [-RemoveDriver]` | ya | Hapus service + salinan engine, balikin DNS jaringan ini + policy browser, opsional hapus driver WinDivert |
 
 Semua perintah yang ngubah sistem bisa dicoba dulu pakai `-WhatIf`.
 
@@ -63,26 +67,15 @@ Semua perintah yang ngubah sistem bisa dicoba dulu pakai `-WhatIf`.
 
 ## Browser
 
-Chrome, Edge, dan Firefox punya DNS client sendiri. Mereka nanya ke DNS biasa (port 53) walau DoH Windows udah nyala, dan ISP ngebajak port 53. Akibatnya situs tetap keblok atau nyasar ke halaman blokir. Solusinya Secure DNS di browser, pakai template yang sama:
+Chrome, Edge, dan Firefox punya DNS client sendiri. Mereka nanya ke DNS biasa (port 53) walau DoH Windows udah nyala, dan ISP ngebajak port 53. Akibatnya situs tetap keblok atau nyasar ke halaman blokir.
 
-```
-https://security.cloudflare-dns.com/dns-query
-```
+**Chrome + Edge: `.\zid.ps1 browser on`** (PowerShell admin). zid nulis policy `DnsOverHttpsMode` + `DnsOverHttpsTemplates` buat dua browser itu. Nilai lamanya dibackup dulu, dan `browser off` balikin persis.
+- Berlaku di semua jaringan, nggak kayak DoH sistem yang per Wi-Fi.
+- Bonus: situs di belakang Cloudflare yang dukung ECH ikut kesembunyi namanya dari DPI.
+- Efek samping: browser nampilin "dikelola organisasi" (*managed by your organization*). Itu efek policy, bukan virus.
+- Biar langsung kepake: buka `chrome://policy` / `edge://policy` → Reload policies, terus `chrome://net-internals/#dns` → Clear host cache.
 
-- **Edge:** `edge://settings/privacy` → Security → Use secure DNS → pilih provider custom.
-- **Chrome:** `chrome://settings/security` → Use secure DNS → custom.
-- **Firefox:** Settings → Privacy & Security → DNS over HTTPS → Max Protection → custom.
-
-Kalau toggle Secure DNS di Chrome **nggak bisa diklik**, biasanya ada aplikasi lain yang nulis policy Chrome, jadi Chrome nganggep dirinya "dikelola organisasi". Pasang lewat policy (PowerShell admin):
-
-```powershell
-$p = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
-New-ItemProperty -Path $p -Name DnsOverHttpsMode -Value 'secure' -PropertyType String -Force
-New-ItemProperty -Path $p -Name DnsOverHttpsTemplates -Value 'https://security.cloudflare-dns.com/dns-query' -PropertyType String -Force
-# balikin: Remove-ItemProperty -Path $p -Name DnsOverHttpsMode, DnsOverHttpsTemplates
-```
-
-Habis diubah, buka `chrome://policy` → Reload policies, terus `chrome://net-internals/#dns` → Clear host cache.
+**Firefox** belum diatur zid. Set manual: Settings → Privacy & Security → DNS over HTTPS → Max Protection → custom `https://security.cloudflare-dns.com/dns-query`.
 
 ## Cabut
 
@@ -92,6 +85,7 @@ Habis diubah, buka `chrome://policy` → Reload policies, terus `chrome://net-in
 ```
 
 - Yang dihapus: service `zapret-id`, `C:\Program Files\zapret-id\`, proses `winws` yang dijalanin zid. Stack lain (GoodbyeDPI, zapret versi lain) nggak disentuh.
+- Policy Secure DNS Chrome + Edge dibalikin kayak sebelum `browser on`.
 - DNS dibalikin buat jaringan yang lagi nyambung. Kalau ada jaringan lain yang pernah `dns on`, zid nyebut namanya. Sambung ke situ, terus `.\zid.ps1 dns off`.
 - `-RemoveDriver` ikut hapus service driver WinDivert, kecuali masih dipakai stack lain. Driver-nya bisa baru ilang sesudah reboot.
 - `%ProgramData%\zapret-id\` (hostlist, profil, log, backup) **disimpen**. Hapus manual kalau udah nggak perlu.
