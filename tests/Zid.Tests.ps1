@@ -37,8 +37,17 @@ Describe 'zid help' {
         $r.ExitCode | Should -Be 0
         $r.Text | Should -Match 'PERINTAH'
     }
-    It 'nyebut perintah <_>' -ForEach @('doctor', 'setup', 'dns on', 'dns off', 'dns status', 'probe', 'on', 'off', 'status', 'uninstall') {
+    It 'nyebut perintah <_>' -ForEach @('doctor', 'setup', 'dns on', 'dns off', 'dns status', 'browser on', 'browser off', 'browser status', 'probe', 'on', 'off', 'status', 'uninstall') {
         (Invoke-Zid help).Text | Should -Match ('(?m)^  ' + [regex]::Escape($_) + '\b')
+    }
+    It 'browser on nyebut opsi -Provider + -Strict, ditandain ADMIN' {
+        (Invoke-Zid help).Text | Should -Match '(?m)^  browser on \[-Provider <id>\] \[-Strict\] .*ADMIN$'
+    }
+    It 'browser status (non-admin) jalan beneran -> exit 0, cuma baca policy' {
+        $r = Invoke-Zid browser status
+        $r.ExitCode | Should -Be 0
+        $r.Text | Should -Match '(?m)^BROWSER'
+        $r.Text | Should -Match 'Chrome'
     }
     It 'on nyebut opsi -WinwsLog' {
         (Invoke-Zid help).Text | Should -Match '(?m)^  on \[-WinwsLog\]'

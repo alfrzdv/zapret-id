@@ -836,10 +836,11 @@ function Uninstall-ZidAll {
             -InstallRootExists (Test-Path -LiteralPath $installRoot) -RemoveDriver ([bool]$RemoveDriver) -OtherStack ($stack.Count -gt 0))
     $kinds = @($plan | ForEach-Object { $_.Kind })
     $backup = Get-ZidDnsBackup
+    $browserBackup = Get-ZidBrowserBackup
     $dataRoot = Get-ZidDataRoot
 
-    if (-not $plan.Count -and -not $backup) {
-        Write-Line -Status Ok -Text 'udah bersih' -Detail 'service, engine, dan dns zid nggak ada'
+    if (-not $plan.Count -and -not $backup -and -not $browserBackup) {
+        Write-Line -Status Ok -Text 'udah bersih' -Detail 'service, engine, dns, dan policy browser zid nggak ada'
         Write-Line -Status Info -Text 'data disimpen' -Detail $dataRoot, 'hapus manual kalau udah nggak perlu'
         return
     }
@@ -899,10 +900,25 @@ function Uninstall-ZidAll {
         Write-Line -Status Info -Text 'dns nggak pernah diubah zid'
     }
 
+    # 4. Policy Secure DNS browser (Browser.ps1). Berlaku di semua jaringan, jadi dibalikin penuh.
+    $browserChanged = 0
+    if ($browserBackup) {
+        try {
+            $browserResult = Restore-ZidBrowserPolicy -Backup $browserBackup -WhatIf:$whatIf
+            if ($browserResult) { $browserChanged = [int]$browserResult.Changed }
+            if (-not $whatIf) { Write-Line -Status Ok -Text 'policy browser dibalikin' -Detail "$browserChanged nilai" }
+        }
+        catch {
+            $failed.Add("browser: $($_.Exception.Message)")
+            Write-Line -Status Fail -Text 'policy browser gagal dibalikin' -Detail $_.Exception.Message
+        }
+    }
+
     $names = @($left | ForEach-Object { Get-NetworkLabel $_ })
     if ($whatIf) {
         $dnsPlan = if (-not $backup) { 'dns nggak disentuh' } elseif ($restored -gt 0) { 'dns jaringan ini dibalikin' } else { 'jaringan ini nggak diubah zid' }
-        Write-Line -Status Info -Text '-WhatIf' -Detail "$($plan.Count) aksi service/engine", $dnsPlan, 'nggak ada yang diubah'
+        $browserPlan = if ($browserBackup) { "$browserChanged nilai policy browser dibalikin" } else { 'policy browser nggak disentuh' }
+        Write-Line -Status Info -Text '-WhatIf' -Detail "$($plan.Count) aksi service/engine", $dnsPlan, $browserPlan, 'nggak ada yang diubah'
         if ($names.Count) { Write-Line -Status Warn -Text 'jaringan lain masih pakai dns zid' -Detail ($names -join ', '), 'nggak kebalikin dari sini' }
         return
     }

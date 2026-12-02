@@ -51,6 +51,9 @@ BeforeDiscovery {
         'Test-ZidProviderDns', 'Get-ZidDnsSummary', 'ConvertFrom-ZidServiceDescription', 'ConvertTo-ZidStatusAdvice'
         'Get-ZidOwnWinwsProcess', 'Get-ZidDriverServiceState', 'ConvertTo-ZidUninstallPlan', 'Invoke-ZidSc'
         'ConvertTo-ZidNlmFilter', 'ConvertFrom-ZidNlmFilter'
+        'Get-ZidBrowserTarget', 'ConvertTo-ZidBrowserApplyPlan', 'ConvertTo-ZidBrowserRestorePlan', 'Get-ZidPolicyHive'
+        'Get-ZidBrowserPolicy', 'Invoke-ZidBrowserAction', 'Get-ZidBrowserBackupPath', 'Get-ZidBrowserBackup'
+        'Backup-ZidBrowserPolicy', 'Restore-ZidBrowserPolicy', 'Enable-ZidBrowserDns', 'Disable-ZidBrowserDns', 'Get-ZidBrowserDnsStatus'
     )
 }
 

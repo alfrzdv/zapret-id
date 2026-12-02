@@ -736,6 +736,7 @@ Describe 'Enable-ZidSecureDns (alur dns on)' {
         $text | Should -Match 'browser'
         $text | Should -Match 'port 53'
         $text | Should -Match 'edge: .*security\.cloudflare-dns\.com/dns-query'
+        $text | Should -Match 'zid\.ps1 browser on'
     }
     It 'BUG 2026-12-01: backup nandain dns kebawa dari jaringan lain -> dikasih tau' {
         Mock Backup-ZidDnsState {

@@ -1,7 +1,7 @@
 # Service.Tests.ps1 -- Pester 5. Service.ps1. Service beneran butuh admin, jadi bagian sistem di-mock.
 
 BeforeAll {
-    foreach ($file in 'Ui', 'Log', 'Bundle', 'Strategy', 'Engine', 'Environment', 'Network', 'Blockcheck', 'Probe', 'Dns', 'Service') {
+    foreach ($file in 'Ui', 'Log', 'Bundle', 'Strategy', 'Engine', 'Environment', 'Network', 'Blockcheck', 'Probe', 'Dns', 'Browser', 'Service') {
         . (Join-Path $PSScriptRoot "..\src\$file.ps1")
     }
     $script:SavedEnv = @{ ZID_COLOR = $env:ZID_COLOR; ZID_ASCII = $env:ZID_ASCII; ZID_DATA_DIR = $env:ZID_DATA_DIR }
@@ -738,7 +738,24 @@ Describe 'Uninstall-ZidAll (F6)' {
         Mock Get-ZidDnsBackup { [pscustomobject]@{ adapters = @([pscustomobject]@{ NetworkName = 'rumah'; InterfaceAlias = 'Wi-Fi' }) } }
         Mock Restore-ZidDnsState { [pscustomobject]@{ Restored = 1; Remaining = @() } }
         Mock Invoke-ZidServiceAction { if (-not $WhatIfPreference) { Get-ZidServiceState | Out-Null } }
+        Mock Get-ZidBrowserBackup { $null }
+        Mock Restore-ZidBrowserPolicy { [pscustomobject]@{ Changed = 3; Archive = 'x' } }
         Mock Write-ZidLog { }
+    }
+    It 'policy browser pernah dipasang zid -> ikut dibalikin (rollback total)' {
+        Mock Get-ZidBrowserBackup { [pscustomobject]@{ browsers = @() } }
+        $run = Get-CommandRun { Uninstall-ZidAll -Confirm:$false }
+        Should -Invoke Restore-ZidBrowserPolicy -Times 1 -Exactly
+        $run.Text | Should -Match 'policy browser dibalikin - 3 nilai'
+    }
+    It 'cuma policy browser yang nyisa -> belum "udah bersih", policy tetap dibalikin' {
+        Mock Get-ZidServiceState { Get-FakeState -Exists $false -State '' }
+        Remove-Item -LiteralPath $script:Root
+        Mock Get-ZidDnsBackup { $null }
+        Mock Get-ZidBrowserBackup { [pscustomobject]@{ browsers = @() } }
+        $run = Get-CommandRun { Uninstall-ZidAll -Confirm:$false }
+        $run.Text | Should -Not -Match 'udah bersih'
+        Should -Invoke Restore-ZidBrowserPolicy -Times 1 -Exactly
     }
     It 'jalur normal: service + engine dihapus, dns dibalikin, %ProgramData% disimpen dan path-nya ditampilin (U3)' {
         # Sebelum uninstall service ada (Stopped), sesudahnya udah ilang.

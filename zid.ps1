@@ -20,7 +20,8 @@ param(
     [string[]]$Domains,
     [switch]$Full,
     [switch]$RemoveDriver,
-    [switch]$WinwsLog
+    [switch]$WinwsLog,
+    [switch]$Strict
 )
 
 Set-StrictMode -Version Latest
@@ -56,6 +57,15 @@ $commands = @(
     @{ Key = 'dns status'; Usage = 'dns status'; Admin = $false
         About = 'provider aktif + uji resolve'
         Run = { Get-ZidSecureDnsStatus } }
+    @{ Key = 'browser on'; Usage = 'browser on [-Provider <id>] [-Strict]'; Admin = $true
+        About = 'secure dns chrome + edge (semua jaringan)'
+        Run = { Enable-ZidBrowserDns -Provider $Provider -Strict:$Strict -WhatIf:$WhatIfPreference } }
+    @{ Key = 'browser off'; Usage = 'browser off'; Admin = $true
+        About = 'balikin policy browser dari backup'
+        Run = { Disable-ZidBrowserDns -WhatIf:$WhatIfPreference } }
+    @{ Key = 'browser status'; Usage = 'browser status'; Admin = $false
+        About = 'secure dns chrome + edge'
+        Run = { Get-ZidBrowserDnsStatus } }
     @{ Key = 'probe'; Usage = 'probe [-Full] [-Domains a,b]'; Admin = $true
         About = 'cari strategi buat jaringan ini'
         Run = { Invoke-ZidProbe -Full:$Full -Domain $domainList -WhatIf:$WhatIfPreference } }

@@ -1186,6 +1186,7 @@ function Enable-ZidSecureDns {
     # nggak kepake di browser. Browser harus diset Secure DNS sendiri.
     Write-Line -Status Warn -Text 'browser bisa nge-bypass doh windows' -Detail 'chrome/edge/firefox punya dns client sendiri', 'isp sering ngebajak port 53'
     foreach ($hint in Get-ZidBrowserDohHint -Template ([string]@($templates.Values)[0])) { Write-Line -Status Info -Text $hint }
+    Write-ZidUi -Mode $mode -Segment (Format-ZidNext -Label 'otomatis buat chrome + edge, semua jaringan' -Command '.\zid.ps1 browser on' -Mode $mode)
     Write-ZidUi -Mode $mode -Segment (Format-ZidNext -Command '.\zid.ps1 dns status' -Mode $mode)
 }
 
