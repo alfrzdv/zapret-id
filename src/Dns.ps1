@@ -217,6 +217,31 @@ function Test-ZidDohEntryEqual {
     ([bool]$Left.AutoUpgrade -eq [bool]$Right.AutoUpgrade)
 }
 
+function Test-ZidProviderDns {
+    <#
+    .SYNOPSIS
+    Semua alamat DNS ini IP provider DoH zid (ipv4/ipv6 di doh-providers.json)? Kosong -> $false. Murni.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [AllowEmptyCollection()][string[]]$Address = @(),
+        [Parameter(Mandatory)][object[]]$Provider
+    )
+    $list = @($Address | Where-Object { $_ })
+    if (-not $list.Count) { return $false }
+    $known = @($Provider | ForEach-Object {
+            foreach ($family in 'ipv4', 'ipv6') {
+                $property = $_.PSObject.Properties[$family]
+                if ($property) { @($property.Value) | Where-Object { $_ } | ForEach-Object { ConvertTo-ZidCanonicalIp -Address $_ } }
+            }
+        })
+    foreach ($item in $list) {
+        if ($known -notcontains (ConvertTo-ZidCanonicalIp -Address $item)) { return $false }
+    }
+    $true
+}
+
 function ConvertTo-ZidDnsRestorePlan {
     <#
     .SYNOPSIS
@@ -878,10 +903,27 @@ function Backup-ZidDnsState {
     $label = if ($networkName) { "$($Adapter.InterfaceAlias) jaringan $networkName" } else { $Adapter.InterfaceAlias }
     if (-not $PSCmdlet.ShouldProcess($file, "backup state dns adapter $label")) { return $backup }
 
+    # Kejadian di mesin asli 2026-12-01: pindah ke jaringan yang belum punya simpenan, Windows ikut
+    # bawa NameServer static dari jaringan sebelumnya. Adapter ini masih punya backup jaringan lain
+    # (DoH zid lagi aktif) + isi static-nya cuma IP provider zid -> itu setelan zid yang kebawa,
+    # dicatat DHCP. Tanpa backup jaringan lain, static IP provider dianggap setelan user sendiri.
+    $v4Static = [bool]$Adapter.IPv4Static
+    $v6Static = [bool]$Adapter.IPv6Static
+    $carried = @()
+    if ($backup -and @($backup.adapters | Where-Object { $_.InterfaceGuid -eq $Adapter.InterfaceGuid }).Count) {
+        $providers = @(Get-ZidDohProvider)
+        if ($v4Static -and (Test-ZidProviderDns -Address @($Adapter.IPv4) -Provider $providers)) { $v4Static = $false; $carried += 'IPv4' }
+        if ($v6Static -and (Test-ZidProviderDns -Address @($Adapter.IPv6) -Provider $providers)) { $v6Static = $false; $carried += 'IPv6' }
+    }
+    if ($carried.Count) {
+        Write-ZidLog -Level Warn -Command 'dns' -Message "dns static $($carried -join '/') adapter $label kebawa dari jaringan lain (ip provider zid), dicatat dhcp"
+    }
+
     $entry = [pscustomobject]@{
         InterfaceIndex = $Adapter.InterfaceIndex; InterfaceGuid = $Adapter.InterfaceGuid; InterfaceAlias = $Adapter.InterfaceAlias
         NetworkHint = $hint; NetworkName = $networkName
-        IPv4 = @($Adapter.IPv4); IPv6 = @($Adapter.IPv6); IPv4Static = [bool]$Adapter.IPv4Static; IPv6Static = [bool]$Adapter.IPv6Static
+        IPv4 = @($Adapter.IPv4); IPv6 = @($Adapter.IPv6); IPv4Static = $v4Static; IPv6Static = $v6Static
+        CarriedOver = $carried
     }
     if (-not $backup) {
         $backup = [pscustomobject]@{
@@ -1091,8 +1133,15 @@ function Enable-ZidSecureDns {
         Exit-ZidCommand -Message 'semua kandidat doh gagal'
     }
 
-    $null = Backup-ZidDnsState -Adapter $state -DohTable $table -WhatIf:$whatIf
-    $plan = @(ConvertTo-ZidDnsApplyPlan -Adapter $state -Provider $chosen -Template $templates -DohTable $table)
+    $saved = Backup-ZidDnsState -Adapter $state -DohTable $table -WhatIf:$whatIf
+    # Entri backup lama nggak punya CarriedOver: dicek duluan biar StrictMode nggak meledak.
+    $carried = @(@($saved | Where-Object { $_ } | ForEach-Object { @($_.adapters) }) | Where-Object {
+            $_ -and $_.PSObject.Properties['CarriedOver'] -and $_.InterfaceGuid -eq $state.InterfaceGuid -and [string]$_.NetworkHint -eq [string]$state.NetworkHint
+        } | ForEach-Object { @($_.CarriedOver) })
+    if ($carried.Count) {
+        Write-Line -Status Warn -Text 'dns static kebawa dari jaringan lain' -Detail ($carried -join '/').ToLowerInvariant(), 'dicatat dhcp, dns off balikin ke dhcp'
+    }
+    $plan =@(ConvertTo-ZidDnsApplyPlan -Adapter $state -Provider $chosen -Template $templates -DohTable $table)
 
     if ($whatIf) {
         Invoke-ZidDnsAction -Action $plan -Command $command -WhatIf

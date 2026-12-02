@@ -483,6 +483,27 @@ Describe 'Test-ZidDnsStrict' {
     }
 }
 
+Describe 'Test-ZidProviderDns' {
+    BeforeAll {
+        $script:Providers = @(
+            [pscustomobject]@{ id = 'cloudflare-security'; ipv4 = @('1.1.1.2', '1.0.0.2'); ipv6 = @('2606:4700:4700::1112', '2606:4700:4700::1002') }
+            [pscustomobject]@{ id = 'quad9'; ipv4 = @('9.9.9.9', '149.112.112.112'); ipv6 = @('2620:fe::fe') }
+        )
+    }
+    It 'semua alamat IP provider -> true' {
+        Test-ZidProviderDns -Address @('1.1.1.2', '1.0.0.2') -Provider $script:Providers | Should -BeTrue
+    }
+    It 'IPv6 nggak dikompres tetap kebaca' {
+        Test-ZidProviderDns -Address @('2606:4700:4700:0:0:0:0:1112') -Provider $script:Providers | Should -BeTrue
+    }
+    It 'campur alamat lain -> false' {
+        Test-ZidProviderDns -Address @('1.1.1.2', '192.168.1.53') -Provider $script:Providers | Should -BeFalse
+    }
+    It 'kosong -> false' {
+        Test-ZidProviderDns -Address @() -Provider $script:Providers | Should -BeFalse
+    }
+}
+
 Describe 'Backup-ZidDnsState' {
     BeforeEach {
         $env:ZID_DATA_DIR = Join-Path $TestDrive ('data-' + [guid]::NewGuid().ToString('N'))
@@ -531,6 +552,33 @@ Describe 'Backup-ZidDnsState' {
         $b = Get-Content -LiteralPath $script:File -Raw | ConvertFrom-Json
         @($b.adapters | ForEach-Object NetworkHint) | Should -Be @('HINTRUMAH', 'HINTHOTSPOT')
         @($b.adapters | ForEach-Object NetworkName) | Should -Be @('rumah', 'hotspot')
+    }
+    It 'BUG 2026-12-01 (mesin asli): DNS static zid kebawa ke jaringan baru -> dicatat DHCP' {
+        Backup-ZidDnsState -Adapter (Get-FakeState) -DohTable (Get-FakeBuiltinTable) | Out-Null
+        $carried = Get-FakeState -IPv4 @('1.1.1.2', '1.0.0.2') -IPv4Static $true -NetworkHint 'HINT5G' -NetworkName 'rumah 5g'
+        Backup-ZidDnsState -Adapter $carried -DohTable (Get-FakeBuiltinTable) | Out-Null
+        $b = Get-Content -LiteralPath $script:File -Raw | ConvertFrom-Json
+        $b.adapters[1].IPv4Static | Should -BeFalse
+        @($b.adapters[1].CarriedOver) | Should -Be @('IPv4')
+        Should -Invoke Write-ZidLog -ParameterFilter { $Level -eq 'Warn' -and $Message -match 'kebawa' }
+        $partial = $b.PSObject.Copy()
+        $partial.adapters = @($b.adapters[1])
+        $plan = @(ConvertTo-ZidDnsRestorePlan -Backup $partial -DohTable @() -IncludeGlobal $false)
+        @($plan | Where-Object Kind -EQ 'SetAdapterDns').Count | Should -Be 0
+        @($plan | Where-Object Kind -EQ 'ResetAdapterDns').Count | Should -Be 1
+    }
+    It 'DNS static IP provider di backup pertama -> tetap static (setelan user sendiri)' {
+        Backup-ZidDnsState -Adapter (Get-FakeState -IPv4 @('1.1.1.2') -IPv4Static $true) -DohTable (Get-FakeBuiltinTable) | Out-Null
+        $b = Get-Content -LiteralPath $script:File -Raw | ConvertFrom-Json
+        $b.adapters[0].IPv4Static | Should -BeTrue
+        @($b.adapters[0].CarriedOver).Count | Should -Be 0
+    }
+    It 'DNS static campur alamat lain di jaringan kedua -> tetap static' {
+        Backup-ZidDnsState -Adapter (Get-FakeState) -DohTable (Get-FakeBuiltinTable) | Out-Null
+        $mixed = Get-FakeState -IPv4 @('1.1.1.2', '192.168.1.53') -IPv4Static $true -NetworkHint 'HINT5G' -NetworkName 'rumah 5g'
+        Backup-ZidDnsState -Adapter $mixed -DohTable (Get-FakeBuiltinTable) | Out-Null
+        $b = Get-Content -LiteralPath $script:File -Raw | ConvertFrom-Json
+        $b.adapters[1].IPv4Static | Should -BeTrue
     }
     It 'REGRESI 2026-12-01: snapshot diagnostik gagal -> backup JSON tetap jadi, nggak throw' {
         Mock Export-ZidDnsDiagnostic { throw 'Cannot bind argument to parameter NetshIPv4' }
@@ -688,6 +736,22 @@ Describe 'Enable-ZidSecureDns (alur dns on)' {
         $text | Should -Match 'browser'
         $text | Should -Match 'port 53'
         $text | Should -Match 'edge: .*security\.cloudflare-dns\.com/dns-query'
+    }
+    It 'BUG 2026-12-01: backup nandain dns kebawa dari jaringan lain -> dikasih tau' {
+        Mock Backup-ZidDnsState {
+            [pscustomobject]@{ createdAt = 'x'; adapters = @(
+                    [pscustomobject]@{ InterfaceGuid = $script:Guid; NetworkHint = 'HINTLAIN'; CarriedOver = @() }
+                    [pscustomobject]@{ InterfaceGuid = $script:Guid; NetworkHint = 'HINTRUMAH'; CarriedOver = @('IPv4') }
+                ) }
+        }
+        $text = Invoke-DnsOn
+        $text | Should -Match 'dns static kebawa dari jaringan lain - ipv4'
+    }
+    It 'backup lama tanpa CarriedOver -> nggak meledak, nggak ada peringatan kebawa' {
+        Mock Backup-ZidDnsState { [pscustomobject]@{ createdAt = 'x'; adapters = @([pscustomobject]@{ InterfaceGuid = $script:Guid; IPv4Static = $false }) } }
+        $text = Invoke-DnsOn
+        $script:Thrown | Should -BeNullOrEmpty
+        $text | Should -Not -Match 'kebawa'
     }
     It 'kandidat pertama gagal -> lanjut ke berikutnya (quad9, template dari tabel)' {
         Mock Test-ZidDoh { $Address -in '9.9.9.9', '149.112.112.112' }
