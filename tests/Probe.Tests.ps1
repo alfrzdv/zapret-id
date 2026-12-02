@@ -28,6 +28,9 @@ Describe 'config/block-signatures.json' {
     It 'host block page Telkomsel (2026-12-01) ada' {
         $script:Sig.httpBlockHosts | Should -Contain 'internetbaik.telkomsel.com'
     }
+    It 'host block page Biznet (2026-12-02) ada' {
+        $script:Sig.httpBlockHosts | Should -Contain 'www.biznetnetworks.com'
+    }
 }
 
 Describe 'ConvertTo-ZidSiteStatus' {
@@ -53,6 +56,9 @@ Describe 'ConvertTo-ZidSiteStatus' {
     }
     It '302 ke internetbaik.telkomsel.com/block -> HTTP_REDIRECT' {
         (Get-Status -Exit 0 -Output '302 https://internetbaik.telkomsel.com/block?orig_url=http://situs.example').Status | Should -Be 'HTTP_REDIRECT'
+    }
+    It '302 ke biznetnetworks.com/safesurf -> HTTP_REDIRECT (data asli Biznet 2026-12-02)' {
+        (Get-Status -Exit 0 -Output '302 https://www.biznetnetworks.com/safesurf').Status | Should -Be 'HTTP_REDIRECT'
     }
     It 'curl 35 reset -> DPI_RESET (data asli Telkomsel)' {
         (Get-Status -Exit 35 -Output 'curl: (35) Recv failure: Connection reset by peer 000').Status | Should -Be 'DPI_RESET'
@@ -383,4 +389,26 @@ Describe 'Invoke-ZidProbe (alur probe, semua di-mock)' {
         Invoke-Probe -Splat @{} | Should -Match 'hostlist\.txt'
         $script:Thrown.FullyQualifiedErrorId | Should -Be 'ZidHandled'
     }
+}
+# Fase 6: belum diimplementasi. -Skip dicabut satu-satu pas diisi.
+Describe 'ConvertFrom-ZidServiceDescription (F6)' {
+    It 'format zid -> nama, key, source' -Skip {}
+    It 'nama jaringan ada spasi dan kurung -> key dari kurung terakhir' -Skip {}
+    It 'description kosong / bukan format zid -> $null' -Skip {}
+}
+
+Describe 'ConvertTo-ZidStatusAdvice (F6)' {
+    It 'ada DNS_BLOCKED -> saran dns on, saran lain ditahan' -Skip {}
+    It 'DPI_RESET + service mati -> saran on' -Skip {}
+    It 'DPI_RESET + service jalan -> saran probe' -Skip {}
+    It 'service pakai profil jaringan lain -> saran on' -Skip {}
+    It 'IP_BLOCKED? -> bilang zid nggak bisa, tanpa perintah' -Skip {}
+    It 'semua OK -> nggak ada saran' -Skip {}
+}
+
+Describe 'Get-ZidStatus (F6)' {
+    It 'nggak butuh admin, nggak ngubah apa-apa' -Skip {}
+    It 'tiap domain hostlist diuji 3x pakai -AllAttempts' -Skip {}
+    It 'hostlist kosong -> kasih tau cara ngisi, nggak nguji' -Skip {}
+    It 'service belum dipasang -> tetap nguji situs' -Skip {}
 }
