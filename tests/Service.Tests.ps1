@@ -386,6 +386,31 @@ Describe 'Enable-ZidBypass (zid on)' {
         $run.Text | Should -Match '\.\\zid\.ps1 probe'
         Should -Invoke Invoke-ZidServiceAction -Times 0 -Exactly
     }
+    It 'F7: service + --dry-run dapet --nlm-filter jaringan profil (winws diem di jaringan lain)' {
+        $run = Get-CommandRun { Enable-ZidBypass -Confirm:$false }
+        $run.Error | Should -BeNullOrEmpty
+        Should -Invoke Test-ZidEngineArgument -Times 1 -Exactly -ParameterFilter { $Argument -contains '--nlm-filter=hotspot 3' }
+        Should -Invoke Invoke-ZidServiceAction -Times 1 -Exactly -ParameterFilter {
+            ($Action | Where-Object Kind -EQ 'CreateService').BinaryPath.Contains('"--nlm-filter=hotspot 3"')
+        }
+        $run.Text | Should -Match 'service cuma aktif di jaringan hotspot 3'
+    }
+    It 'F7: nama jaringan ada koma -> filter dilewatin + peringatan' {
+        Mock Get-ZidNetworkKey { [pscustomobject]@{ Key = 'k1'; Name = 'kafe, lt 2' } }
+        $run = Get-CommandRun { Enable-ZidBypass -Confirm:$false }
+        $run.Error | Should -BeNullOrEmpty
+        Should -Invoke Test-ZidEngineArgument -Times 1 -Exactly -ParameterFilter { -not (($Argument -join ' ') -match 'nlm-filter') }
+        $run.Text | Should -Match 'nama jaringan ada koma'
+    }
+    It 'F7: jaringan nggak butuh bypass + service dikunci ke jaringan lain -> cukup info, nggak nyaranin off' {
+        Mock Get-ZidNetworkProfile { [pscustomobject]@{ needBypass = $false; source = 'tanpa bypass' } }
+        Mock Get-ZidNetworkKey { [pscustomobject]@{ Key = 'k2'; Name = 'rumah' } }
+        Mock Get-ZidServiceState { Get-FakeState -PathName '"C:\x\winws.exe" --comment=zapret-id "--nlm-filter=hotspot 3" --wf-tcp=443' }
+        $run = Get-CommandRun { Enable-ZidBypass -Confirm:$false }
+        $run.Text | Should -Match 'service cuma aktif di jaringan hotspot 3'
+        $run.Text | Should -Not -Match '\.\\zid\.ps1 off'
+        Should -Invoke Invoke-ZidServiceAction -Times 0 -Exactly
+    }
     It 'jaringan nggak butuh bypass + service masih jalan -> nggak ngubah apa pun, saranin off' {
         Mock Get-ZidNetworkProfile { [pscustomobject]@{ needBypass = $false; source = 'tanpa bypass' } }
         Mock Get-ZidServiceState { Get-FakeState -Description 'zapret-id: winws pakai profil jaringan hotspot 3' }
@@ -540,6 +565,23 @@ Describe 'Disable-ZidBypass (zid off)' {
 }
 
 # Fase 6: belum diimplementasi. -Skip dicabut satu-satu pas diisi.
+Describe 'ConvertTo-ZidNlmFilter / ConvertFrom-ZidNlmFilter (F7)' {
+    It 'nama jaringan -> --nlm-filter=NAMA' {
+        ConvertTo-ZidNlmFilter -NetworkName 'hotspot 3' | Should -BeExactly '--nlm-filter=hotspot 3'
+    }
+    It 'koma (pemisah daftar winws) / kosong -> string kosong' {
+        ConvertTo-ZidNlmFilter -NetworkName 'kafe, lt 2' | Should -BeExactly ''
+        ConvertTo-ZidNlmFilter -NetworkName '' | Should -BeExactly ''
+    }
+    It 'binPath -> nama jaringan, ber-quote maupun nggak' {
+        ConvertFrom-ZidNlmFilter -PathName '"C:\x\winws.exe" --comment=zapret-id "--nlm-filter=hotspot 3" --wf-tcp=443' | Should -BeExactly 'hotspot 3'
+        ConvertFrom-ZidNlmFilter -PathName '"C:\x\winws.exe" --nlm-filter=rumah --wf-tcp=443' | Should -BeExactly 'rumah'
+    }
+    It 'binPath tanpa filter (service versi lama) -> string kosong' {
+        ConvertFrom-ZidNlmFilter -PathName '"C:\x\winws.exe" --wf-tcp=443' | Should -BeExactly ''
+    }
+}
+
 Describe 'ConvertTo-ZidUninstallPlan (F6)' {
     BeforeAll {
         function Get-Plan {
@@ -729,6 +771,12 @@ Describe 'Uninstall-ZidAll (F6)' {
         $run.Text | Should -Match 'jaringan lain masih pakai dns zid - hotspot 3'
         $run.Text | Should -Match 'sambung ke hotspot 3, terus: \.\\zid\.ps1 dns off'
         $run.Text | Should -Not -Match 'zid udah dicabut'
+    }
+    It 'CHECKPOINT 2026-12-02: -WhatIf, jaringan ini udah nggak ada di backup -> nggak bilang "dibalikin"' {
+        Mock Restore-ZidDnsState { [pscustomobject]@{ Restored = 0; Remaining = @([pscustomobject]@{ NetworkName = 'hotspot 3'; InterfaceAlias = 'Wi-Fi' }) } }
+        $text = (Get-CommandRun { Uninstall-ZidAll -WhatIf }).Text
+        $text | Should -Not -Match 'dns jaringan ini dibalikin'
+        $text | Should -Match 'jaringan ini nggak diubah zid'
     }
     It '-WhatIf + backup punya jaringan lain -> jaringan sisanya udah disebut' {
         Mock Restore-ZidDnsState { [pscustomobject]@{ Restored = 1; Remaining = @([pscustomobject]@{ NetworkName = 'hotspot 3'; InterfaceAlias = 'Wi-Fi' }) } }

@@ -24,7 +24,17 @@
 #   7. Description service nyimpen nama + key jaringan profilnya, biar `status` (Fase 6) bisa nunjukin
 #      service lagi pakai profil jaringan mana tanpa file state tambahan.
 #   8. Service jalan pakai profil jaringan waktu `on` dijalanin, termasuk sesudah reboot di jaringan lain.
-#      Ganti profil otomatis pas pindah jaringan: TODO(F7).
+#
+# Keputusan Fase 7 (Faris minta "langsung fase tujuh sampe beres", 2026-12-02):
+#   9. binPath dapet --nlm-filter=<nama jaringan profil>. Kata docs/windows.md zapret, filter ini nyalain winws
+#      cuma selama jaringan NLM itu nyambung, matiin pas jaringannya ilang, terus nyalain lagi pas nyambung
+#      balik. Jadi di jaringan lain winws diem sendiri, nggak perlu task SYSTEM yang nulis ulang service
+#      tiap pindah jaringan. Task kayak gitu bakal baca profil dari %ProgramData% tanpa ada admin yang
+#      nyalain, padahal user biasa bisa bikin file baru di sana. Nama jaringan sama kayak Get-ZidNetworkKey
+#      (nama NLM, peka huruf besar/kecil). Nama yang ada koma nggak bisa (koma = pemisah daftar), jadi
+#      filternya dilewatin + '!'. Batasan: satu service = satu jaringan. Kalau 2+ jaringan sama-sama butuh
+#      bypass, `on` di jaringan kedua mindahin profil service ke sana. Upgrade kalau nanti perlu: satu service
+#      per jaringan (zapret-id-<key>), cara yang disaranin docs zapret.
 #
 # USULAN Fase 6 / uninstall (nunggu Faris):
 #   U1. Proses winws yang di-kill cuma yang path-nya di install root atau vendor\ zid
@@ -72,6 +82,38 @@ function ConvertTo-ZidServiceBinaryPath {
         [Parameter(Mandatory)][string[]]$Argument
     )
     '"{0}" {1}' -f $WinwsPath, (ConvertTo-ZidCommandLine -Argument $Argument)
+}
+
+function ConvertTo-ZidNlmFilter {
+    <#
+    .SYNOPSIS
+    Nama jaringan NLM -> '--nlm-filter=<nama>' (keputusan 9). Kosong / ada koma -> ''. Murni.
+    .NOTES
+    Koma itu pemisah daftar di winws, dan nggak ada cara escape-nya (docs/windows.md zapret). Nama
+    ber-spasi di-quote ConvertTo-ZidCommandLine. Pencocokan nama di winws peka huruf besar/kecil.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowEmptyString()][string]$NetworkName
+    )
+    if (-not $NetworkName -or $NetworkName.Contains(',')) { return '' }
+    "--nlm-filter=$NetworkName"
+}
+
+function ConvertFrom-ZidNlmFilter {
+    <#
+    .SYNOPSIS
+    binPath service -> nama jaringan di --nlm-filter. Service versi lama (tanpa filter) -> ''. Murni.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowEmptyString()][string]$PathName
+    )
+    $match = [regex]::Match($PathName, '"--nlm-filter=([^"]*)"|--nlm-filter=(\S+)')
+    if (-not $match.Success) { return '' }
+    if ($match.Groups[1].Success) { $match.Groups[1].Value } else { $match.Groups[2].Value }
 }
 
 function Get-ZidServiceState {
@@ -555,8 +597,15 @@ function Enable-ZidBypass {
     if (-not $networkProfile.needBypass) {
         Write-Line -Status Ok -Text 'jaringan ini nggak butuh bypass' -Detail "profil $($networkProfile.source)"
         if ($state.Exists -and $state.State -ne 'Stopped') {
-            Write-Line -Status Warn -Text 'service zapret-id masih jalan' -Detail $state.Description
-            Write-Next -Label 'matiin' -Command '.\zid.ps1 off'
+            # Service yang dikunci ke jaringan lain (keputusan 9) diem sendiri di sini, nggak perlu dimatiin.
+            $lockedTo = ConvertFrom-ZidNlmFilter -PathName ([string]$state.PathName)
+            if ($lockedTo -and $lockedTo -ne $network.Name) {
+                Write-Line -Status Info -Text "service cuma aktif di jaringan $lockedTo" -Detail 'di sini winws diem sendiri'
+            }
+            else {
+                Write-Line -Status Warn -Text 'service zapret-id masih jalan' -Detail $state.Description
+                Write-Next -Label 'matiin' -Command '.\zid.ps1 off'
+            }
         }
         return
     }
@@ -613,6 +662,17 @@ function Enable-ZidBypass {
     $installRoot = Get-ZidInstallRoot
     $vendorArgs = ConvertTo-ZidWinwsArgument -WinwsProfile $profiles -HostlistPath $hostlist -BundlePath $bundle -FakeDirectory $fakeDirectory
     $serviceArgs = ConvertTo-ZidWinwsArgument -WinwsProfile $profiles -HostlistPath $hostlist -BundlePath $installRoot -FakeDirectory $fakeDirectory
+    # Keputusan 9: winws cuma aktif di jaringan profil ini. Habis --comment, ikut dicek --dry-run.
+    $nlmFilter = ConvertTo-ZidNlmFilter -NetworkName $network.Name
+    if ($nlmFilter) {
+        foreach ($converted in $vendorArgs, $serviceArgs) {
+            $list = @($converted.Arguments)
+            $converted.Arguments = @($list[0], $nlmFilter) + @($list | Select-Object -Skip 1)
+        }
+    }
+    else {
+        Write-Line -Status Warn -Text 'nama jaringan ada koma' -Detail $network.Name, 'winws nggak bisa dikunci ke jaringan ini', 'service aktif di semua jaringan'
+    }
     if ($WinwsLog) {
         $debugLog = Join-Path -Path (Get-ZidDataRoot) -ChildPath 'logs\winws-debug.log'
         $debugOption = if ($debugLog -match '\s') { '--debug=@"{0}"' -f $debugLog } else { '--debug=@' + $debugLog }
@@ -682,7 +742,13 @@ function Enable-ZidBypass {
     }
 
     # 9. Pengingat.
-    Write-Line -Status Info -Text 'service ikut nyala pas boot pakai profil ini' -Detail 'pindah jaringan: jalanin .\zid.ps1 on lagi'
+    if ($nlmFilter) {
+        Write-Line -Status Info -Text "service cuma aktif di jaringan $($network.Name)" -Detail 'di jaringan lain winws diem sendiri', 'ikut nyala pas boot'
+        Write-Line -Status Info -Text 'jaringan lain juga butuh bypass?' -Detail 'probe + on di sana, profil service pindah ke jaringan itu'
+    }
+    else {
+        Write-Line -Status Info -Text 'service ikut nyala pas boot pakai profil ini' -Detail 'pindah jaringan: jalanin .\zid.ps1 on lagi'
+    }
     Write-Line -Status Info -Text 'browser masih gagal?' -Detail 'secure dns browser harus nyala (petunjuknya di dns on)', 'coba matiin quic: edge://flags/#enable-quic'
     Write-Next -Label 'matiin' -Command '.\zid.ps1 off'
 }
@@ -810,13 +876,17 @@ function Uninstall-ZidAll {
 
     # 3. DNS (U2): cuma jaringan yang lagi nyambung.
     $left = @()
+    $restored = 0
     if ($backup) {
         try {
             # -WhatIf juga ngasih Remaining, jadi jaringan sisa bisa disebut sebelum beneran jalan.
             $result = Restore-ZidDnsState -Backup $backup -WhatIf:$whatIf
-            if ($result) { $left = @($result.Remaining | Where-Object { $_ }) }
+            if ($result) {
+                $left = @($result.Remaining | Where-Object { $_ })
+                $restored = [int]$result.Restored
+            }
             if (-not $whatIf) {
-                if ($result -and $result.Restored -gt 0) { Write-Line -Status Ok -Text 'dns jaringan ini dibalikin' }
+                if ($restored -gt 0) { Write-Line -Status Ok -Text 'dns jaringan ini dibalikin' }
                 else { Write-Line -Status Info -Text 'jaringan ini nggak diubah zid' }
             }
         }
@@ -831,7 +901,7 @@ function Uninstall-ZidAll {
 
     $names = @($left | ForEach-Object { Get-NetworkLabel $_ })
     if ($whatIf) {
-        $dnsPlan = if ($backup) { 'dns jaringan ini dibalikin' } else { 'dns nggak disentuh' }
+        $dnsPlan = if (-not $backup) { 'dns nggak disentuh' } elseif ($restored -gt 0) { 'dns jaringan ini dibalikin' } else { 'jaringan ini nggak diubah zid' }
         Write-Line -Status Info -Text '-WhatIf' -Detail "$($plan.Count) aksi service/engine", $dnsPlan, 'nggak ada yang diubah'
         if ($names.Count) { Write-Line -Status Warn -Text 'jaringan lain masih pakai dns zid' -Detail ($names -join ', '), 'nggak kebalikin dari sini' }
         return

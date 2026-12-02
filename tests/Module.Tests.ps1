@@ -50,6 +50,7 @@ BeforeDiscovery {
         'Get-ZidServiceEvent', 'ConvertTo-ZidSiteSummary'
         'Test-ZidProviderDns', 'Get-ZidDnsSummary', 'ConvertFrom-ZidServiceDescription', 'ConvertTo-ZidStatusAdvice'
         'Get-ZidOwnWinwsProcess', 'Get-ZidDriverServiceState', 'ConvertTo-ZidUninstallPlan', 'Invoke-ZidSc'
+        'ConvertTo-ZidNlmFilter', 'ConvertFrom-ZidNlmFilter'
     )
 }
 

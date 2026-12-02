@@ -564,7 +564,10 @@ function ConvertTo-ZidStatusAdvice {
         [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Site,
         # Key profil yang dipakai service ('' kalau service nggak ada / description bukan format zid).
         [AllowEmptyString()][string]$ServiceKey = '',
-        [Parameter(Mandatory)][string]$NetworkKey
+        [Parameter(Mandatory)][string]$NetworkKey,
+        # Service dikunci ke jaringan profilnya pakai --nlm-filter (keputusan 9 Service.ps1): di jaringan
+        # lain dia diem sendiri, jadi bukan masalah kecuali jaringan ini juga butuh bypass.
+        [bool]$Locked
     )
     function Get-Advice([string]$Label, [string]$Command = '') {
         [pscustomobject]@{ Label = $Label; Command = $Command }
@@ -577,12 +580,16 @@ function ConvertTo-ZidStatusAdvice {
     }
     $running = [bool]$Service.Exists -and [string]$Service.State -eq 'Running'
     $otherNetwork = $running -and $ServiceKey -and $ServiceKey -ne $NetworkKey
-    if ($otherNetwork) {
+    $dpi = $status -contains 'DPI_RESET' -or $status -contains 'HTTP_REDIRECT'
+    if ($otherNetwork -and $Locked) {
+        if ($dpi) { Get-Advice -Label 'diblok dpi, profil service pindah ke jaringan ini' -Command '.\zid.ps1 on' }
+    }
+    elseif ($otherNetwork) {
         Get-Advice -Label 'service pakai profil jaringan lain, pasang ulang buat jaringan ini' -Command '.\zid.ps1 on'
     }
-    if ($status -contains 'DPI_RESET' -or $status -contains 'HTTP_REDIRECT') {
+    elseif ($dpi) {
         if (-not $running) { Get-Advice -Label 'diblok dpi, nyalain bypass' -Command '.\zid.ps1 on' }
-        elseif (-not $otherNetwork) { Get-Advice -Label 'bypass jalan tapi masih diblok, cari strategi ulang' -Command '.\zid.ps1 probe' }
+        else { Get-Advice -Label 'bypass jalan tapi masih diblok, cari strategi ulang' -Command '.\zid.ps1 probe' }
     }
     if ($status -contains 'IP_BLOCKED?') {
         Get-Advice -Label 'ip-nya kemungkinan diblok langsung, zid nggak bisa nembus ini (butuh vpn/proxy)'
@@ -614,6 +621,8 @@ function Get-ZidStatus {
     $service = Get-ZidServiceState
     $used = ConvertFrom-ZidServiceDescription -Description ([string]$service.Description)
     $running = [bool]$service.Exists -and [string]$service.State -eq 'Running'
+    # Service dikunci ke satu jaringan pakai --nlm-filter (Fase 7). Service versi lama -> ''.
+    $lockedTo = ConvertFrom-ZidNlmFilter -PathName ([string]$service.PathName)
     Write-Section -Title 'service'
     if (-not $service.Exists) {
         Write-Line -Status Info -Text 'service belum dipasang' -Detail 'bypass mati'
@@ -622,6 +631,7 @@ function Get-ZidStatus {
         $startup = @{ Auto = 'startup otomatis'; Manual = 'startup manual'; Disabled = 'startup dimatiin' }[[string]$service.StartMode]
         $detail = @($startup)
         if ($used) { $detail += "profil $($used.NetworkName)", $used.Source }
+        if ($lockedTo) { $detail += "aktif cuma di $lockedTo" }
         if ($running) { Write-Line -Status Ok -Text 'service jalan' -Detail $detail }
         else { Write-Line -Status Info -Text "service $(([string]$service.State).ToLowerInvariant())" -Detail $detail }
     }
@@ -635,7 +645,8 @@ function Get-ZidStatus {
     Write-Line -Status Info -Text $network.Name -Detail "key $($network.Key)", $profileText
     $serviceKey = if ($used) { $used.NetworkKey } else { '' }
     if ($running -and $serviceKey -and $serviceKey -ne $network.Key) {
-        Write-Line -Status Warn -Text 'service pakai profil jaringan lain' -Detail $used.NetworkName
+        if ($lockedTo) { Write-Line -Status Info -Text 'service diem di jaringan ini' -Detail "aktif cuma di $lockedTo" }
+        else { Write-Line -Status Warn -Text 'service pakai profil jaringan lain' -Detail $used.NetworkName }
     }
     $dns = Get-ZidDnsSummary
     if ($dns) { Write-Line -Status $dns.Status -Text $dns.Text -Detail @($dns.Detail) }
@@ -666,7 +677,7 @@ function Get-ZidStatus {
     Write-ZidLog -Command 'status' -Message (ConvertTo-ZidSiteSummary -Site $sites)
 
     # 5. Saran.
-    $advice = @(ConvertTo-ZidStatusAdvice -Service $service -Site $sites -ServiceKey $serviceKey -NetworkKey $network.Key)
+    $advice = @(ConvertTo-ZidStatusAdvice -Service $service -Site $sites -ServiceKey $serviceKey -NetworkKey $network.Key -Locked ([bool]$lockedTo))
     Write-ZidUi -Mode $mode -Segment @()
     if (-not $advice.Count) {
         Write-Line -Status Ok -Text 'semua domain kebuka'

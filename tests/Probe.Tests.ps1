@@ -446,6 +446,15 @@ Describe 'ConvertTo-ZidStatusAdvice (F6)' {
         @($a | ForEach-Object Command) | Should -Be @('.\zid.ps1 on')
         $a[0].Label | Should -Match 'jaringan lain'
     }
+    It 'F7: service dikunci (--nlm-filter) ke jaringan lain + semua OK -> nggak ada saran' {
+        $a = @(ConvertTo-ZidStatusAdvice -Service (Get-Svc 'Running') -Site @(Get-Site 'OK') -ServiceKey 'lama' -NetworkKey 'baru' -Locked $true)
+        $a.Count | Should -Be 0
+    }
+    It 'F7: service dikunci ke jaringan lain + DPI_RESET -> saran on, bukan probe' {
+        $a = @(ConvertTo-ZidStatusAdvice -Service (Get-Svc 'Running') -Site @(Get-Site 'DPI_RESET') -ServiceKey 'lama' -NetworkKey 'baru' -Locked $true)
+        @($a | ForEach-Object Command) | Should -Be @('.\zid.ps1 on')
+        $a[0].Label | Should -Match 'pindah'
+    }
     It 'IP_BLOCKED? -> bilang zid nggak bisa, tanpa perintah' {
         $a = Get-Advice -Service (Get-Svc 'Running') -Site (Get-Site 'IP_BLOCKED?')
         $a.Count | Should -Be 1
@@ -521,6 +530,17 @@ Describe 'Get-ZidStatus (F6)' {
         $text = Invoke-Status
         $text | Should -Match 'service pakai profil jaringan lain - hotspot 3'
         $text | Should -Match '\.\\zid\.ps1 on'
+    }
+    It 'F7: service dikunci ke jaringan lain -> info diem, bukan peringatan; semua OK -> nggak ada saran on' {
+        Mock Get-ZidServiceState { [pscustomobject]@{ Exists = $true; State = 'Running'; StartMode = 'Auto'; ProcessId = 42
+                PathName = '"C:\x\winws.exe" --comment=zapret-id "--nlm-filter=hotspot 3" --wf-tcp=443'
+                Description = 'zapret-id: winws pakai profil jaringan hotspot 3 (k1), preset P3b' } }
+        Mock Get-ZidNetworkKey { [pscustomobject]@{ Key = 'k2'; Name = 'rumah' } }
+        $text = Invoke-Status
+        $text | Should -Match 'aktif cuma di hotspot 3'
+        $text | Should -Match '- service diem di jaringan ini'
+        $text | Should -Not -Match 'service pakai profil jaringan lain'
+        $text | Should -Not -Match 'zid\.ps1 on'
     }
     It 'DNS_BLOCKED -> saran dns on aja' {
         Mock Test-ZidSite { Get-FakeSite -Domain $Domain -Status 'DNS_BLOCKED' -Ok 0 }
