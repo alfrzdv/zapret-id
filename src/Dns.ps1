@@ -1237,6 +1237,24 @@ function Disable-ZidSecureDns {
     Write-ZidUi -Mode $mode -Segment (Format-ZidNext -Command '.\zid.ps1 dns status' -Mode $mode)
 }
 
+function Get-ZidDnsSummary {
+    <#
+    .SYNOPSIS
+    Satu item status DNS buat `zid status` (doh aktif / mati / belum penuh). Read-only, non-admin.
+    .NOTES
+    Item dari Get-ZidDnsStatusReport, jadi teksnya sama persis kayak `dns status`. Detail tetap di sana.
+    #>
+    [CmdletBinding()]
+    param()
+    $state = Get-ZidAdapterDnsState -Adapter (Get-ZidActiveAdapter)
+    $table = $null
+    try { $table = @(Get-ZidDohServerTable) } catch { $table = $null }
+    $report = @(Get-ZidDnsStatusReport -Adapter $state -DohTable $table `
+            -DohFlag @(Get-ZidDohFlagSnapshot -InterfaceGuid $state.InterfaceGuid) -Provider @(Get-ZidDohProvider) `
+            -Backup $null -Resolve (Test-ZidDnsResolve))
+    @($report | Where-Object { $_.Section -eq 'dns' -and $_.Text -match '^(doh |fallback |nggak ada dns)' }) | Select-Object -First 1
+}
+
 function Get-ZidSecureDnsStatus {
     <#
     .SYNOPSIS

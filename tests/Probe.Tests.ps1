@@ -2,7 +2,7 @@
 # + preset probe & alur probe (engine di-mock). NGGAK ada winws beneran.
 
 BeforeAll {
-    foreach ($file in 'Ui', 'Log', 'Environment', 'Network', 'Bundle', 'Dns', 'Blockcheck', 'Strategy', 'Engine', 'Probe') {
+    foreach ($file in 'Ui', 'Log', 'Environment', 'Network', 'Bundle', 'Dns', 'Blockcheck', 'Strategy', 'Engine', 'Probe', 'Service') {
         . (Join-Path $PSScriptRoot "..\src\$file.ps1")
     }
     $script:Saved = @{ ZID_COLOR = $env:ZID_COLOR; ZID_ASCII = $env:ZID_ASCII; ZID_DATA_DIR = $env:ZID_DATA_DIR }
@@ -392,23 +392,143 @@ Describe 'Invoke-ZidProbe (alur probe, semua di-mock)' {
 }
 # Fase 6: belum diimplementasi. -Skip dicabut satu-satu pas diisi.
 Describe 'ConvertFrom-ZidServiceDescription (F6)' {
-    It 'format zid -> nama, key, source' -Skip {}
-    It 'nama jaringan ada spasi dan kurung -> key dari kurung terakhir' -Skip {}
-    It 'description kosong / bukan format zid -> $null' -Skip {}
+    It 'format zid -> nama, key, source' {
+        $r = ConvertFrom-ZidServiceDescription -Description 'zapret-id: winws pakai profil jaringan hotspot 3 (519edada19b5), preset P3b'
+        $r.NetworkName | Should -Be 'hotspot 3'
+        $r.NetworkKey | Should -Be '519edada19b5'
+        $r.Source | Should -Be 'preset P3b'
+    }
+    It 'nama jaringan ada spasi dan kurung -> key dari kurung terakhir' {
+        $r = ConvertFrom-ZidServiceDescription -Description 'zapret-id: winws pakai profil jaringan kafe (lt 2) (abc123def456), blockcheck quick'
+        $r.NetworkName | Should -Be 'kafe (lt 2)'
+        $r.NetworkKey | Should -Be 'abc123def456'
+        $r.Source | Should -Be 'blockcheck quick'
+    }
+    It 'description kosong / bukan format zid -> $null' {
+        ConvertFrom-ZidServiceDescription -Description '' | Should -BeNullOrEmpty
+        ConvertFrom-ZidServiceDescription -Description 'service lain' | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'ConvertTo-ZidStatusAdvice (F6)' {
-    It 'ada DNS_BLOCKED -> saran dns on, saran lain ditahan' -Skip {}
-    It 'DPI_RESET + service mati -> saran on' -Skip {}
-    It 'DPI_RESET + service jalan -> saran probe' -Skip {}
-    It 'service pakai profil jaringan lain -> saran on' -Skip {}
-    It 'IP_BLOCKED? -> bilang zid nggak bisa, tanpa perintah' -Skip {}
-    It 'semua OK -> nggak ada saran' -Skip {}
+    BeforeAll {
+        function Get-Svc([string]$State = 'Running') {
+            [pscustomobject]@{ Exists = [bool]$State; State = $State }
+        }
+        function Get-Site([string[]]$Status) {
+            $i = 0
+            foreach ($s in $Status) { $i++; [pscustomobject]@{ Domain = "d$i.example"; Status = $s } }
+        }
+        function Get-Advice([object]$Service, [object[]]$Site, [string]$ServiceKey = 'k1', [string]$NetworkKey = 'k1') {
+            # Koma: biar array 0/1 elemen nggak dibuka jadi $null / objek tunggal.
+            , @(ConvertTo-ZidStatusAdvice -Service $Service -Site @($Site) -ServiceKey $ServiceKey -NetworkKey $NetworkKey)
+        }
+    }
+    It 'ada DNS_BLOCKED -> cuma saran dns on (DNS dulu, baru DPI)' {
+        $a = Get-Advice -Service (Get-Svc 'Stopped') -Site (Get-Site 'DNS_BLOCKED', 'DPI_RESET')
+        $a.Count | Should -Be 1
+        $a[0].Command | Should -Be '.\zid.ps1 dns on'
+    }
+    It 'DPI_RESET + service mati -> saran on' {
+        $a = Get-Advice -Service (Get-Svc 'Stopped') -Site (Get-Site 'DPI_RESET')
+        @($a | ForEach-Object Command) | Should -Be @('.\zid.ps1 on')
+    }
+    It 'HTTP_REDIRECT + service belum dipasang -> saran on' {
+        $a = Get-Advice -Service (Get-Svc '') -Site (Get-Site 'HTTP_REDIRECT') -ServiceKey ''
+        @($a | ForEach-Object Command) | Should -Be @('.\zid.ps1 on')
+    }
+    It 'DPI_RESET + service jalan -> saran probe' {
+        $a = Get-Advice -Service (Get-Svc 'Running') -Site (Get-Site 'DPI_RESET')
+        @($a | ForEach-Object Command) | Should -Be @('.\zid.ps1 probe')
+    }
+    It 'service jalan pakai profil jaringan lain -> saran on, nggak dobel sama saran DPI' {
+        $a = Get-Advice -Service (Get-Svc 'Running') -Site (Get-Site 'DPI_RESET') -ServiceKey 'lama' -NetworkKey 'baru'
+        @($a | ForEach-Object Command) | Should -Be @('.\zid.ps1 on')
+        $a[0].Label | Should -Match 'jaringan lain'
+    }
+    It 'IP_BLOCKED? -> bilang zid nggak bisa, tanpa perintah' {
+        $a = Get-Advice -Service (Get-Svc 'Running') -Site (Get-Site 'IP_BLOCKED?')
+        $a.Count | Should -Be 1
+        $a[0].Command | Should -BeNullOrEmpty
+        $a[0].Label | Should -Match 'vpn'
+    }
+    It 'TIMEOUT -> saran cek dns status' {
+        $a = Get-Advice -Service (Get-Svc 'Running') -Site (Get-Site 'TIMEOUT')
+        @($a | ForEach-Object Command) | Should -Be @('.\zid.ps1 dns status')
+    }
+    It 'semua OK -> nggak ada saran' {
+        (Get-Advice -Service (Get-Svc 'Stopped') -Site (Get-Site 'OK', 'OK')).Count | Should -Be 0
+    }
 }
 
 Describe 'Get-ZidStatus (F6)' {
-    It 'nggak butuh admin, nggak ngubah apa-apa' -Skip {}
-    It 'tiap domain hostlist diuji 3x pakai -AllAttempts' -Skip {}
-    It 'hostlist kosong -> kasih tau cara ngisi, nggak nguji' -Skip {}
-    It 'service belum dipasang -> tetap nguji situs' -Skip {}
+    BeforeAll {
+        function Invoke-Status {
+            $script:Thrown = $null
+            $lines = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            try { Get-ZidStatus 6>&1 | ForEach-Object { $lines.Add([string]$_) } } catch { $script:Thrown = $_ }
+            $lines -join "`n"
+        }
+        function Get-FakeSite([string]$Domain, [string]$Status = 'OK', [int]$Ok = 3) {
+            [pscustomobject]@{ Domain = $Domain; Status = $Status; Detail = ''; Attempts = 3; Ok = $Ok }
+        }
+    }
+    BeforeEach {
+        $env:ZID_DATA_DIR = Join-Path $TestDrive ('data-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path $env:ZID_DATA_DIR | Out-Null
+        Set-Content -LiteralPath (Join-Path $env:ZID_DATA_DIR 'hostlist.txt') -Value "a.example`r`n# komentar`r`nb.example"
+        Mock Test-ZidAdmin { $false }
+        Mock Get-ZidServiceState { [pscustomobject]@{ Exists = $true; State = 'Running'; StartMode = 'Auto'; PathName = 'x'; ProcessId = 42
+                Description = 'zapret-id: winws pakai profil jaringan hotspot 3 (k1), preset P3b' } }
+        Mock Get-ZidNetworkKey { [pscustomobject]@{ Key = 'k1'; Name = 'hotspot 3' } }
+        Mock Get-ZidDnsSummary { [pscustomobject]@{ Section = 'dns'; Status = 'Ok'; Text = 'doh aktif'; Detail = @('cloudflare-security'); Next = '' } }
+        Mock Test-ZidSite { Get-FakeSite -Domain $Domain }
+        Mock Invoke-ZidServiceAction { }
+        Mock Invoke-ZidDnsAction { }
+        Mock Write-ZidLog { }
+    }
+    It 'nggak butuh admin, nggak ngubah apa-apa' {
+        $text = Invoke-Status
+        $script:Thrown | Should -BeNullOrEmpty
+        $text | Should -Match 'service jalan'
+        $text | Should -Match 'doh aktif'
+        Should -Invoke Invoke-ZidServiceAction -Times 0 -Exactly
+        Should -Invoke Invoke-ZidDnsAction -Times 0 -Exactly
+    }
+    It 'tiap domain hostlist diuji 3x pakai -AllAttempts, komentar dilewatin' {
+        Invoke-Status | Out-Null
+        Should -Invoke Test-ZidSite -Times 2 -Exactly -ParameterFilter { $Attempts -eq 3 -and $AllAttempts }
+        Should -Invoke Test-ZidSite -Times 1 -Exactly -ParameterFilter { $Domain -eq 'b.example' }
+        Should -Invoke Write-ZidLog -ParameterFilter { $Command -eq 'status' -and $Message -match 'a\.example OK' }
+    }
+    It 'hostlist kosong -> kasih tau cara ngisi, nggak nguji' {
+        Set-Content -LiteralPath (Join-Path $env:ZID_DATA_DIR 'hostlist.txt') -Value '# kosong'
+        $text = Invoke-Status
+        $text | Should -Match 'hostlist kosong'
+        $text | Should -Match 'hostlist\.txt'
+        Should -Invoke Test-ZidSite -Times 0 -Exactly
+    }
+    It 'service belum dipasang -> tetap nguji situs, DPI_RESET -> saran on' {
+        Mock Get-ZidServiceState { [pscustomobject]@{ Exists = $false; State = ''; StartMode = ''; PathName = ''; ProcessId = 0; Description = '' } }
+        Mock Test-ZidSite { Get-FakeSite -Domain $Domain -Status 'DPI_RESET' -Ok 1 }
+        $text = Invoke-Status
+        $text | Should -Match 'service belum dipasang'
+        $text | Should -Match 'DPI_RESET - 1/3 ok'
+        $text | Should -Match '\.\\zid\.ps1 on'
+    }
+    It 'service jalan pakai profil jaringan lain -> peringatan + saran on' {
+        Mock Get-ZidNetworkKey { [pscustomobject]@{ Key = 'k2'; Name = 'rumah' } }
+        $text = Invoke-Status
+        $text | Should -Match 'service pakai profil jaringan lain - hotspot 3'
+        $text | Should -Match '\.\\zid\.ps1 on'
+    }
+    It 'DNS_BLOCKED -> saran dns on aja' {
+        Mock Test-ZidSite { Get-FakeSite -Domain $Domain -Status 'DNS_BLOCKED' -Ok 0 }
+        $text = Invoke-Status
+        $text | Should -Match 'dns on'
+        $text | Should -Not -Match 'zid\.ps1 probe'
+    }
+    It 'semua OK -> bilang semua kebuka' {
+        Invoke-Status | Should -Match 'semua domain kebuka'
+    }
 }

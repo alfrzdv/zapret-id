@@ -65,10 +65,12 @@ Describe 'zid dispatch' {
     It 'dns tanpa aksi -> exit 2' {
         (Invoke-Zid dns).ExitCode | Should -Be 2
     }
-    It 'perintah fase depan -> exit 1 + nyebut fasenya' {
+    It 'status (non-admin) jalan beneran, hostlist kosong -> exit 0 + cara ngisi' {
         $r = Invoke-Zid status
-        $r.ExitCode | Should -Be 1
-        $r.Text | Should -Match 'status belum jadi - masuk fase 6'
+        $r.ExitCode | Should -Be 0
+        $r.Text | Should -Match '(?m)^SERVICE'
+        $r.Text | Should -Match 'hostlist kosong'
+        $r.Text | Should -Match '\.\\zid\.ps1 status$'
     }
     It 'doctor jalan beneran -> exit 0, ada checklist + ringkasan' {
         $r = Invoke-Zid doctor
@@ -76,9 +78,9 @@ Describe 'zid dispatch' {
         $r.Text | Should -Match '(?m)^SISTEM'
         $r.Text | Should -Match 'doctor - \d+ gagal - \d+ peringatan'
     }
-    # Catatan: test ini sengaja pakai perintah yang masih skeleton (uninstall, Fase 6). dns on dan on udah
-    # nyata: dns on nyentuh cmdlet DnsClientDoh (nggak boleh dijalanin Claude, CLAUDE.md 2), on baca
-    # jaringan + profil asli.
+    # Catatan: uninstall dipilih karena -WhatIf-nya cuma baca state (service, proses, driver, backup DNS di
+    # ZID_DATA_DIR test) dan tiap aksi lewat ShouldProcess. dns on nyentuh cmdlet DnsClientDoh (nggak boleh
+    # dijalanin Claude, CLAUDE.md 2), on baca jaringan + profil asli.
     It 'perintah admin dengan -WhatIf jalan tanpa admin, exit 0' {
         $r = Invoke-Zid uninstall -WhatIf
         $r.ExitCode | Should -Be 0
@@ -101,11 +103,11 @@ Describe 'zid dispatch' {
 
 Describe 'zid log' {
     It 'perintah dicatat ke log harian' {
-        Invoke-Zid status | Out-Null
+        Invoke-Zid doctor | Out-Null
         $log = Get-ChildItem -LiteralPath (Join-Path $env:ZID_DATA_DIR 'logs') -Filter 'zid-*.log' | Select-Object -First 1
         $log | Should -Not -BeNullOrEmpty
         $content = Get-Content -LiteralPath $log.FullName -Raw
-        $content | Should -Match 'INFO  \[status\] mulai'
-        $content | Should -Match 'WARN  \[status\] TODO\(F6\)'
+        $content | Should -Match 'INFO  \[doctor\] mulai'
+        $content | Should -Match 'INFO  \[doctor\] selesai'
     }
 }

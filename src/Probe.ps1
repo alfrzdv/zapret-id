@@ -14,6 +14,8 @@ Set-StrictMode -Version Latest
 # Data 2026-12-01: DPI Telkomsel bocor +-30% (tanpa bypass OK 3/10). Dengan 3 percobaan, strategi yang
 # nggak ngapa-ngapain lolos kebetulan 0,3^3 = 2,7% (P3b sempat kesimpen gara-gara ini). 10/10: 0,3^10 = 0,0006%.
 $script:ZidSiteAttempts = 10
+# `zid status` cuma cek cepet, bukan buat mutusin strategi (usulan S1, disetujui Faris 2026-12-02).
+$script:ZidStatusAttempts = 3
 
 function Get-ZidBlockSignature {
     <#
@@ -535,12 +537,18 @@ function ConvertFrom-ZidServiceDescription {
     Format dari Enable-ZidBypass: 'zapret-id: winws pakai profil jaringan <nama> (<key>), <source>'.
     Nama jaringan bisa ada spasi dan kurung, jadi key = kurung TERAKHIR sebelum koma.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
     [CmdletBinding()]
     param(
         [AllowEmptyString()][string]$Description
     )
-    throw 'TODO(F6): ConvertFrom-ZidServiceDescription'
+    # .* rakus, jadi ' (key), ' yang kena itu yang TERAKHIR.
+    $match = [regex]::Match($Description, '^zapret-id: winws pakai profil jaringan (.*) \(([^()]+)\), (.+)$')
+    if (-not $match.Success) { return $null }
+    [pscustomobject]@{
+        NetworkName = $match.Groups[1].Value
+        NetworkKey  = $match.Groups[2].Value
+        Source      = $match.Groups[3].Value
+    }
 }
 
 function ConvertTo-ZidStatusAdvice {
@@ -550,7 +558,6 @@ function ConvertTo-ZidStatusAdvice {
     .OUTPUTS
     [pscustomobject[]] Label, Command (Command boleh kosong, misal buat IP_BLOCKED?)
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][object]$Service,
@@ -559,7 +566,30 @@ function ConvertTo-ZidStatusAdvice {
         [AllowEmptyString()][string]$ServiceKey = '',
         [Parameter(Mandatory)][string]$NetworkKey
     )
-    throw 'TODO(F6): ConvertTo-ZidStatusAdvice'
+    function Get-Advice([string]$Label, [string]$Command = '') {
+        [pscustomobject]@{ Label = $Label; Command = $Command }
+    }
+    $status = @($Site | ForEach-Object { [string]$_.Status })
+    # DNS dulu, baru DPI: winws nggak bisa benerin jawaban DNS yang dibajak.
+    if ($status -contains 'DNS_BLOCKED') {
+        Get-Advice -Label 'dns masih diblok, nyalain doh' -Command '.\zid.ps1 dns on'
+        return
+    }
+    $running = [bool]$Service.Exists -and [string]$Service.State -eq 'Running'
+    $otherNetwork = $running -and $ServiceKey -and $ServiceKey -ne $NetworkKey
+    if ($otherNetwork) {
+        Get-Advice -Label 'service pakai profil jaringan lain, pasang ulang buat jaringan ini' -Command '.\zid.ps1 on'
+    }
+    if ($status -contains 'DPI_RESET' -or $status -contains 'HTTP_REDIRECT') {
+        if (-not $running) { Get-Advice -Label 'diblok dpi, nyalain bypass' -Command '.\zid.ps1 on' }
+        elseif (-not $otherNetwork) { Get-Advice -Label 'bypass jalan tapi masih diblok, cari strategi ulang' -Command '.\zid.ps1 probe' }
+    }
+    if ($status -contains 'IP_BLOCKED?') {
+        Get-Advice -Label 'ip-nya kemungkinan diblok langsung, zid nggak bisa nembus ini (butuh vpn/proxy)'
+    }
+    if ($status -contains 'TIMEOUT') {
+        Get-Advice -Label 'timeout, cek koneksi dan doh' -Command '.\zid.ps1 dns status'
+    }
 }
 
 function Get-ZidStatus {
@@ -567,17 +597,83 @@ function Get-ZidStatus {
     .SYNOPSIS
     Perintah `zid status`: service jalan?, jaringan apa, Test-ZidSite tiap domain hostlist. Read-only.
     .NOTES
-    TODO(F6), urutan:
-      1. SERVICE: Get-ZidServiceState -> jalan/mati/belum dipasang, startup, profil dari Description (S2).
-      2. JARINGAN: Get-ZidNetworkKey + Get-ZidNetworkProfile -> nama, key, source profil / "belum ada profil".
-         Key service != key sekarang -> '!' service pakai profil jaringan lain.
-      3. DNS: satu baris dari Get-ZidDnsStatusReport (doh aktif / nggak). Detail tetap di `dns status`.
-      4. SITUS: hostlist kosong / nggak ada -> bilang cara ngisi, stop. Selain itu Test-ZidSite tiap
-         domain (S1), satu baris per domain: status, x/3 ok, detail.
-      5. SARAN: ConvertTo-ZidStatusAdvice -> Format-ZidNext.
-      Log: satu baris ringkasan (ConvertTo-ZidSiteSummary).
+    Urutan: service (profil dari Description, S2) -> jaringan + profil -> dns -> uji tiap domain hostlist
+    (S1, ditampilin satu per satu biar keliatan jalan) -> saran (S3). Log: satu baris ringkasan.
     #>
     [CmdletBinding()]
     param()
-    throw 'TODO(F6): Get-ZidStatus'
+    $mode = Get-ZidUiMode
+    function Write-Line([string]$Status, [string]$Text, [string[]]$Detail = @()) {
+        Write-ZidUi -Mode $mode -Segment (Format-ZidStatusLine -Status $Status -Text $Text -Detail @($Detail | Where-Object { $_ }) -Mode $mode)
+    }
+    function Write-Section([string]$Title, [Nullable[int]]$Count) {
+        Write-ZidUi -Mode $mode -Segment (Format-ZidSection -Title $Title -Count $Count -Mode $mode)
+    }
+
+    # 1. Service.
+    $service = Get-ZidServiceState
+    $used = ConvertFrom-ZidServiceDescription -Description ([string]$service.Description)
+    $running = [bool]$service.Exists -and [string]$service.State -eq 'Running'
+    Write-Section -Title 'service'
+    if (-not $service.Exists) {
+        Write-Line -Status Info -Text 'service belum dipasang' -Detail 'bypass mati'
+    }
+    else {
+        $startup = @{ Auto = 'startup otomatis'; Manual = 'startup manual'; Disabled = 'startup dimatiin' }[[string]$service.StartMode]
+        $detail = @($startup)
+        if ($used) { $detail += "profil $($used.NetworkName)", $used.Source }
+        if ($running) { Write-Line -Status Ok -Text 'service jalan' -Detail $detail }
+        else { Write-Line -Status Info -Text "service $(([string]$service.State).ToLowerInvariant())" -Detail $detail }
+    }
+
+    # 2. Jaringan + 3. DNS.
+    Write-ZidUi -Mode $mode -Segment @()
+    Write-Section -Title 'jaringan'
+    $network = Get-ZidNetworkKey
+    $networkProfile = Get-ZidNetworkProfile -NetworkKey $network.Key
+    $profileText = if ($networkProfile) { "profil $($networkProfile.source)" } else { 'belum ada profil' }
+    Write-Line -Status Info -Text $network.Name -Detail "key $($network.Key)", $profileText
+    $serviceKey = if ($used) { $used.NetworkKey } else { '' }
+    if ($running -and $serviceKey -and $serviceKey -ne $network.Key) {
+        Write-Line -Status Warn -Text 'service pakai profil jaringan lain' -Detail $used.NetworkName
+    }
+    $dns = Get-ZidDnsSummary
+    if ($dns) { Write-Line -Status $dns.Status -Text $dns.Text -Detail @($dns.Detail) }
+
+    # 4. Situs.
+    $hostlist = Get-ZidHostlistPath
+    $domains = @()
+    if (Test-Path -LiteralPath $hostlist -PathType Leaf) {
+        $listed = @(ConvertFrom-ZidHostlist -Content (Get-Content -LiteralPath $hostlist -Raw -Encoding UTF8))
+        if ($listed.Count) { $domains = @(ConvertTo-ZidDomainList -Domain $listed) }
+    }
+    Write-ZidUi -Mode $mode -Segment @()
+    if (-not $domains.Count) {
+        Write-Section -Title 'situs'
+        Write-Line -Status Warn -Text 'hostlist kosong' -Detail $hostlist, 'satu domain per baris'
+        Write-Line -Status Info -Text 'tambahin' -Detail ("Add-Content -LiteralPath '{0}' -Value 'situs.example'" -f $hostlist)
+        Write-ZidUi -Mode $mode -Segment (Format-ZidNext -Label 'habis diisi' -Command '.\zid.ps1 status' -Mode $mode)
+        return
+    }
+    Write-Section -Title 'situs' -Count $domains.Count
+    $sites = foreach ($domain in $domains) {
+        $site = Test-ZidSite -Domain $domain -Attempts $script:ZidStatusAttempts -AllAttempts
+        $status = if ($site.Status -eq 'OK') { 'Ok' } else { 'Fail' }
+        Write-Line -Status $status -Text $site.Domain -Detail $site.Status, ('{0}/{1} ok' -f $site.Ok, $site.Attempts), $site.Detail
+        $site
+    }
+    $sites = @($sites)
+    Write-ZidLog -Command 'status' -Message (ConvertTo-ZidSiteSummary -Site $sites)
+
+    # 5. Saran.
+    $advice = @(ConvertTo-ZidStatusAdvice -Service $service -Site $sites -ServiceKey $serviceKey -NetworkKey $network.Key)
+    Write-ZidUi -Mode $mode -Segment @()
+    if (-not $advice.Count) {
+        Write-Line -Status Ok -Text 'semua domain kebuka'
+        return
+    }
+    foreach ($item in $advice) {
+        if ($item.Command) { Write-ZidUi -Mode $mode -Segment (Format-ZidNext -Label $item.Label -Command $item.Command -Mode $mode) }
+        else { Write-Line -Status Warn -Text $item.Label }
+    }
 }
