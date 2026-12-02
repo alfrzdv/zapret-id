@@ -2,7 +2,7 @@
 
 CLI PowerShell buat Windows 11 yang ngebuka situs yang diblok di level jaringan Indonesia (DNS + DPI/SNI) **tanpa VPN**. Engine-nya [zapret](https://github.com/bol-van/zapret-win-bundle) (`winws.exe`) buatan bol-van. Repo ini **bukan fork**. Binary zapret diunduh dari repo resmi di commit yang di-pin, terus dicek SHA-256 + signature-nya sebelum dipakai. zid cuma ngatur DoH, nyari strategi, masang service, dan rollback.
 
-> **Status: Fase 7** (Fase 8, engine `winws2`, opsional). Fase 0–4 dan 6 udah lolos checkpoint di mesin asli. Fase 5: service, `off`, dan reboot udah kebukti, tapi bukti desync di mode service belum. Fase 7 (service dikunci ke jaringan profilnya) nunggu checkpoint pindah jaringan. Rencana dan catatan lengkap ada di `CLAUDE.md`.
+> **Status: Fase 0–7 udah lolos checkpoint di mesin asli** (Fase 8, engine `winws2`, opsional). Yang belum ada: strategi DPI yang stabil buat hotspot Telkomsel. Desync-nya kebukti jalan, tapi belum ada strategi yang konsisten tembus. Rencana dan catatan lengkap ada di `CLAUDE.md`.
 
 ## Cara kerjanya
 
