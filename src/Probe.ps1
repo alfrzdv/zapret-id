@@ -511,10 +511,71 @@ function Invoke-ZidProbe {
     Write-ZidUi -Mode $mode -Segment (Format-ZidNext -Label 'nyalain bypass' -Command '.\zid.ps1 on' -Mode $mode)
 }
 
+# ---------------------------------------------------------------------------- status (Fase 6)
+#
+# USULAN Fase 6 (nunggu Faris):
+#   S1. `status` nguji SEMUA domain di hostlist, 3 percobaan per domain pakai -AllAttempts, terus
+#       nampilin x/3. Pakai 3, bukan 10: status itu buat ngecek cepet, bukan buat mutusin strategi.
+#       Berhenti duluan di DNS_BLOCKED/TIMEOUT (perilaku Test-ZidSite yang udah ada).
+#   S2. Profil yang dipakai service dibaca dari Description service (keputusan 7 Fase 5), terus
+#       dibandingin sama key jaringan sekarang. Beda -> peringatan + saran `on`.
+#   S3. Langkah berikutnya diturunin dari hasil uji (ConvertTo-ZidStatusAdvice), satu saran per status:
+#       DNS_BLOCKED -> dns on; DPI_RESET/HTTP_REDIRECT + service mati -> on; + service jalan -> probe;
+#       IP_BLOCKED? -> bilang zid nggak bisa (butuh VPN/proxy); TIMEOUT -> cek koneksi / dns status.
+#   S4. Ketemu 2026-12-02: log harian yang pertama kali dibikin perintah admin cuma bisa DIBACA user biasa
+#       (BUILTIN\Users: ReadAndExecute), jadi `status` non-admin nampilin '! log nggak bisa ditulis' tiap
+#       hari itu. Usul: buat perintah read-only (status, dns status, doctor), gagal nulis log = diem aja,
+#       nggak ada peringatan. Alternatif: perintah admin ngasih Users hak Modify di folder logs\.
+
+function ConvertFrom-ZidServiceDescription {
+    <#
+    .SYNOPSIS
+    Description service -> NetworkName, NetworkKey, Source. Bukan punya zid / format lain -> $null. Murni.
+    .NOTES
+    Format dari Enable-ZidBypass: 'zapret-id: winws pakai profil jaringan <nama> (<key>), <source>'.
+    Nama jaringan bisa ada spasi dan kurung, jadi key = kurung TERAKHIR sebelum koma.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
+    [CmdletBinding()]
+    param(
+        [AllowEmptyString()][string]$Description
+    )
+    throw 'TODO(F6): ConvertFrom-ZidServiceDescription'
+}
+
+function ConvertTo-ZidStatusAdvice {
+    <#
+    .SYNOPSIS
+    Saran langkah berikutnya dari state service + hasil uji situs (usulan S3). Murni.
+    .OUTPUTS
+    [pscustomobject[]] Label, Command (Command boleh kosong, misal buat IP_BLOCKED?)
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Service,
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Site,
+        # Key profil yang dipakai service ('' kalau service nggak ada / description bukan format zid).
+        [AllowEmptyString()][string]$ServiceKey = '',
+        [Parameter(Mandatory)][string]$NetworkKey
+    )
+    throw 'TODO(F6): ConvertTo-ZidStatusAdvice'
+}
+
 function Get-ZidStatus {
     <#
     .SYNOPSIS
-    Perintah `zid status`: service jalan?, jaringan apa, Test-ZidSite tiap domain hostlist.
+    Perintah `zid status`: service jalan?, jaringan apa, Test-ZidSite tiap domain hostlist. Read-only.
+    .NOTES
+    TODO(F6), urutan:
+      1. SERVICE: Get-ZidServiceState -> jalan/mati/belum dipasang, startup, profil dari Description (S2).
+      2. JARINGAN: Get-ZidNetworkKey + Get-ZidNetworkProfile -> nama, key, source profil / "belum ada profil".
+         Key service != key sekarang -> '!' service pakai profil jaringan lain.
+      3. DNS: satu baris dari Get-ZidDnsStatusReport (doh aktif / nggak). Detail tetap di `dns status`.
+      4. SITUS: hostlist kosong / nggak ada -> bilang cara ngisi, stop. Selain itu Test-ZidSite tiap
+         domain (S1), satu baris per domain: status, x/3 ok, detail.
+      5. SARAN: ConvertTo-ZidStatusAdvice -> Format-ZidNext.
+      Log: satu baris ringkasan (ConvertTo-ZidSiteSummary).
     #>
     [CmdletBinding()]
     param()

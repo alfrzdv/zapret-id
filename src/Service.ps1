@@ -25,6 +25,22 @@
 #      service lagi pakai profil jaringan mana tanpa file state tambahan.
 #   8. Service jalan pakai profil jaringan waktu `on` dijalanin, termasuk sesudah reboot di jaringan lain.
 #      Ganti profil otomatis pas pindah jaringan: TODO(F7).
+#
+# USULAN Fase 6 / uninstall (nunggu Faris):
+#   U1. Proses winws yang di-kill cuma yang path-nya di install root atau vendor\ zid
+#       (Get-ZidOwnWinwsProcess). CLAUDE.md 7 nulis `taskkill /IM winws.exe /IM winws2.exe /F`, tapi itu
+#       ikut matiin stack lain (Flowseal dkk), padahal keputusan 5 bilang stack lain nggak boleh di-kill.
+#   U2. DNS: uninstall manggil Restore-ZidDnsState, jadi cuma jaringan yang lagi nyambung yang dibalikin.
+#       Kalau backup masih punya jaringan lain, DohFlags + tabel DoH dibiarin, backup disimpen, dan user
+#       dikasih tau harus nyambung ke mana terus `dns off`. Nulis langsung ke subkey jaringan lain tetap
+#       nggak dipakai (perilaku Windows nggak terdokumentasi, CLAUDE.md 13).
+#   U3. %ProgramData%\zapret-id (hostlist, profil, log, backup) NGGAK dihapus. Path-nya ditampilin.
+#       %ProgramFiles%\zapret-id (salinan engine) dihapus.
+#   U4. -RemoveDriver: stop + delete service WinDivert, WinDivert14, monkey yang ada. Nggak ada = normal
+#       (WinDivert nggak permanen, CLAUDE.md 13). Ada stack lain yang jalan -> driver dilewatin + '!'.
+#   U5. Semua lewat plan (ConvertTo-ZidUninstallPlan) + Invoke-ZidServiceAction, jadi -WhatIf nampilin
+#       persis apa yang bakal dihapus. Kind baru: DeleteService, StopProcess, RemoveInstallRoot,
+#       StopDriver, DeleteDriver.
 
 Set-StrictMode -Version Latest
 
@@ -354,13 +370,77 @@ function Stop-ZidService {
 function Remove-ZidService {
     <#
     .SYNOPSIS
-    Stop -> tunggu Stopped -> sc.exe delete zapret-id -> hapus salinan engine. Idempoten. Fase 6.
+    sc.exe delete zapret-id, terus tunggu service-nya beneran hilang. Belum ada -> nggak ngapa-ngapain. Fase 6.
+    .NOTES
+    Harus udah Stopped (Stop-ZidService duluan, urutan diatur plan). sc.exe aman di sini: argumennya
+    cuma nama service, nggak ada tanda kutip (beda sama create/config, keputusan 2). Service yang lagi
+    dibuka program lain (services.msc) cuma ditandain hapus -> tunggu maks beberapa detik, terus lapor.
+    TODO(F6).
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
     [CmdletBinding(SupportsShouldProcess)]
-    param()
+    param(
+        [ValidateRange(1, 30)][int]$TimeoutSeconds = 5
+    )
     if ($PSCmdlet.ShouldProcess("service $script:ZidServiceName", 'hapus')) {
         throw 'TODO(F6): Remove-ZidService'
     }
+}
+
+function Get-ZidOwnWinwsProcess {
+    <#
+    .SYNOPSIS
+    Proses winws/winws2 yang exe-nya di install root atau vendor\ zid (usulan U1). Read-only.
+    .OUTPUTS
+    [pscustomobject[]] Id, Name, Path
+    .NOTES
+    Proses yang path-nya nggak kebaca (punya user lain, akses ditolak) dianggap BUKAN punya zid.
+    TODO(F6).
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string[]]$Root
+    )
+    throw 'TODO(F6): Get-ZidOwnWinwsProcess'
+}
+
+function Get-ZidDriverServiceState {
+    <#
+    .SYNOPSIS
+    Service driver WinDivert yang kedaftar: WinDivert, WinDivert14, monkey (usulan U4). Read-only.
+    .OUTPUTS
+    [pscustomobject[]] Name, State. Yang nggak kedaftar nggak ikut.
+    TODO(F6).
+    #>
+    [CmdletBinding()]
+    param()
+    throw 'TODO(F6): Get-ZidDriverServiceState'
+}
+
+function ConvertTo-ZidUninstallPlan {
+    <#
+    .SYNOPSIS
+    Plan uninstall bagian service/engine/driver (DNS terpisah, lewat Restore-ZidDnsState). Murni.
+    .NOTES
+    Urutan: StopService -> DeleteService -> StopProcess (winws zid yang nyisa) -> RemoveInstallRoot ->
+    [StopDriver -> DeleteDriver per service driver, kalau -RemoveDriver dan nggak ada stack lain].
+    Yang udah bersih nggak masuk plan, jadi uninstall kedua kalinya ngasih plan kosong (idempoten).
+    TODO(F6).
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'stub F6, cabut pas diisi')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$State,
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$OwnProcess,
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$DriverService,
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [bool]$InstallRootExists,
+        [bool]$RemoveDriver,
+        # Stack WinDivert lain lagi jalan (Get-ZidConflict) -> driver nggak disentuh.
+        [bool]$OtherStack
+    )
+    throw 'TODO(F6): ConvertTo-ZidUninstallPlan'
 }
 
 function Enable-ZidBypass {
@@ -580,8 +660,16 @@ function Uninstall-ZidAll {
     .SYNOPSIS
     Perintah `zid uninstall`: off + hapus service + dns off + opsional hapus driver WinDivert.
     .NOTES
-    TODO(F6): urutan uninstall di CLAUDE.md 7 "Service". Driver bisa baru hilang setelah reboot.
-    Hapus juga %ProgramFiles%\zapret-id (salinan engine, Fase 5).
+    TODO(F6), urutan:
+      1. Admin? Nggak -> Exit-ZidCommand + perintahnya.
+      2. Baca state: Get-ZidServiceState, Get-ZidOwnWinwsProcess (install root + vendor), Get-ZidConflict
+         (stack lain), Get-ZidDriverServiceState, Test-Path install root.
+      3. Plan = ConvertTo-ZidUninstallPlan. -WhatIf -> tampilin plan + rencana DNS, stop.
+      4. Invoke-ZidServiceAction -Command 'uninstall'.
+      5. DNS: Restore-ZidDnsState (usulan U2). Ada jaringan sisa -> '!' + nama jaringannya + `dns off`
+         di sana. Nggak ada backup -> '.' dns nggak pernah diubah zid.
+      6. Ringkasan: yang dihapus, yang disimpen (%ProgramData%\zapret-id, U3), driver bisa baru hilang
+         sesudah reboot. Plan kosong + nggak ada backup -> "udah bersih".
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(

@@ -538,3 +538,27 @@ Describe 'Disable-ZidBypass (zid off)' {
         Should -Invoke Invoke-ZidServiceAction -Times 0 -Exactly
     }
 }
+
+# Fase 6: belum diimplementasi. -Skip dicabut satu-satu pas diisi.
+Describe 'ConvertTo-ZidUninstallPlan (F6)' {
+    It 'service jalan + engine ada -> StopService, DeleteService, RemoveInstallRoot' -Skip {}
+    It 'udah bersih -> plan kosong (idempoten)' -Skip {}
+    It 'winws zid nyisa -> StopProcess per PID, cuma punya zid' -Skip {}
+    It '-RemoveDriver -> StopDriver + DeleteDriver per service driver yang ada' -Skip {}
+    It '-RemoveDriver + stack lain jalan -> driver nggak masuk plan' -Skip {}
+    It 'tanpa -RemoveDriver -> driver nggak disentuh' -Skip {}
+}
+
+Describe 'Get-ZidOwnWinwsProcess (F6)' {
+    It 'winws dari install root / vendor -> ikut' -Skip {}
+    It 'winws dari folder lain (stack lain) -> nggak ikut' -Skip {}
+    It 'path nggak kebaca -> nggak ikut' -Skip {}
+}
+
+Describe 'Uninstall-ZidAll (F6)' {
+    It 'bukan admin -> berhenti + perintahnya' -Skip {}
+    It '-WhatIf -> nampilin plan + rencana dns, nggak ngubah apa-apa' -Skip {}
+    It 'backup dns masih punya jaringan lain -> dikasih tau nama jaringannya' -Skip {}
+    It '%ProgramData%\zapret-id nggak dihapus, path-nya ditampilin' -Skip {}
+    It 'kedua kalinya -> "udah bersih"' -Skip {}
+}
