@@ -4,8 +4,9 @@
 #   - Satu entri = satu baris: <ISO timestamp> <LEVEL> [<perintah>] <pesan>
 #   - Plain text UTF-8 tanpa BOM. Escape ANSI dibuang, multi-baris digabung pakai ' | '.
 #   - Gagal nulis log nggak boleh bikin perintah gagal. Cukup warning sekali per sesi.
-#     Kasus nyata: file log hari ini dibikin proses admin, terus `zid status` non-admin
-#     nggak punya hak append (ACL default ProgramData).
+#   - Akses ditolak = diem, tanpa warning (usulan S4, disetujui Faris 2026-12-02). Kasus nyata: file log
+#     hari ini dibikin proses admin, terus perintah non-admin (`status`, `dns status`, `doctor`) cuma
+#     dapet ReadAndExecute (ACL default ProgramData). Itu kondisi normal, bukan masalah.
 #   - ZID_DATA_DIR override lokasi data (dipakai test & dev).
 
 Set-StrictMode -Version Latest
@@ -81,6 +82,10 @@ function Write-ZidLog {
         [IO.File]::AppendAllText($Path, $line + "`r`n", $script:ZidUtf8NoBom)
     }
     catch {
+        # Exception .NET dibungkus MethodInvocationException, jadi rantainya ditelusurin.
+        for ($inner = $_.Exception; $inner; $inner = $inner.InnerException) {
+            if ($inner -is [UnauthorizedAccessException]) { return }
+        }
         if (-not $script:ZidLogWarned) {
             $script:ZidLogWarned = $true
             $mode = Get-ZidUiMode

@@ -61,6 +61,13 @@ Describe 'Write-ZidLog' {
         $bytes = [IO.File]::ReadAllBytes($path)
         $bytes[0] | Should -Not -Be 0xEF
     }
+    It 'S4 2026-12-02: akses ditolak (log hari ini dibikin proses admin) -> diem, nggak ada warning' {
+        # AppendAllText ke folder = UnauthorizedAccessException, sama kayak file log tanpa hak tulis.
+        $path = Join-Path $TestDrive 'log-punya-admin'
+        [void](New-Item -ItemType Directory -Path $path)
+        $out = @(Write-ZidLog -Message 'a' -Path $path 6>&1)
+        $out.Count | Should -Be 0
+    }
     It 'gagal nulis nggak bikin perintah crash, warning cuma sekali' {
         $blocker = Join-Path $TestDrive 'bukan-folder.txt'
         Set-Content -LiteralPath $blocker -Value 'x'
