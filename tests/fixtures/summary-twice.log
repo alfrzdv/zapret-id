@@ -1,0 +1,8 @@
+* SUMMARY
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=3
+
+Please note this SUMMARY does not guarantee a magic pill for you to copy/paste and be happy.
+* SUMMARY
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=multisplit --dpi-desync-split-pos=midsld
+
+Please note this SUMMARY does not guarantee a magic pill for you to copy/paste and be happy.

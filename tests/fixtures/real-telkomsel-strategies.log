@@ -1,0 +1,100 @@
+* checking system
+enabling tcp timestamps
+CYGWIN detected
+kernel: CYGWIN_NT-10.0-26300 version 3.4.10-1.x86_64 (runneradmin@fv-az1212-175) (gcc version 11.4.0 (GCC) ) 2023-11-29 12:12 UTC
+firewall type is windivert
+CURL=curl
+curl 8.10.1 (x86_64-pc-cygwin) libcurl/8.10.1 OpenSSL/3.4.0 zlib/1.3.1 zstd/1.5.5 nghttp2/1.61.0 nghttp3/1.6.0
+Release-Date: 2024-09-18
+Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns mqtt pop3 pop3s rtsp smb smbs smtp smtps telnet tftp ws wss
+Features: alt-svc AsynchDNS HSTS HTTP2 HTTP3 HTTPS-proxy IPv6 Largefile libz NTLM SSL threadsafe TLS-SRP UnixSockets zstd
+* checking already running DPI bypass processes
+* checking prerequisites
+* searching working DoH server
+https://cloudflare-dns.com/dns-query : OK
+* checking virtualization
+cannot detect
+
+NOTE ! this test should be run with zapret or any other bypass software disabled, without VPN
+
+
+
+* port block tests ipv4 situs-a.example:80
+nc -z -w 2 192.0.2.10 80
+Connection to 192.0.2.10 80 port [tcp/http] succeeded!
+192.0.2.10 connects
+
+* curl_test_http ipv4 situs-a.example
+- checking without DPI bypass
+[attempt 1] suspicious redirection 302 to : http://lamanlabuh.aduankonten.id/
+[attempt 2] suspicious redirection 302 to : http://lamanlabuh.aduankonten.id/
+UNAVAILABLE
+
+- IP block tests (requires manual interpretation)
+> testing iana.org on it's original ip
+[attempt 1] AVAILABLE
+[attempt 2] AVAILABLE
+
+* SUMMARY
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --hostcase
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --hostspell=hoSt
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --methodeol
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=multidisorder --dpi-desync-split-pos=method+2,midsld
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-fake-http=0x00000000
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=fakedsplit --dpi-desync-ttl=1 --orig-ttl=1 --orig-mod-start=s1 --orig-mod-cutoff=d1 --dpi-desync-split-pos=method+2 --dpi-desync-fakedsplit-mod=altorder=1
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=fakedsplit --dpi-desync-fooling=badseq --dpi-desync-split-pos=midsld
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=hostfakesplit --dpi-desync-ttl=1 --orig-ttl=1 --orig-mod-start=s1 --orig-mod-cutoff=d1 --dpi-desync-hostfakesplit-mod=altorder=1
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=hostfakesplit --dpi-desync-fooling=badsum
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=hostfakesplit --dpi-desync-fooling=badseq
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=hostfakesplit --dpi-desync-fooling=datanoack --dpi-desync-hostfakesplit-midhost=midsld
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=hostfakesplit --dpi-desync-fooling=ts
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=hostfakesplit --dpi-desync-fooling=md5sig
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-autottl=-1
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=fakedsplit --dpi-desync-ttl=1 --dpi-desync-autottl=-1 --dpi-desync-split-pos=method+2
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=fakedsplit --dpi-desync-ttl=1 --dpi-desync-autottl=-2 --dpi-desync-split-pos=method+2
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=fakedsplit --dpi-desync-ttl=1 --dpi-desync-autottl=-4 --dpi-desync-split-pos=method+2
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=hostfakesplit --dpi-desync-ttl=1 --dpi-desync-autottl=-2 --orig-ttl=1 --orig-mod-start=s1 --orig-mod-cutoff=d1 --dpi-desync-hostfakesplit-mod=altorder=1
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=hostfakesplit --dpi-desync-ttl=1 --dpi-desync-autottl=-5
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=multisplit --dpi-desync-split-pos=2
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-fake-tls=0x00000000 --dpi-desync-fake-tls=! --dpi-desync-fake-tls-mod=rnd,rndsni,dupsid
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-fooling=badseq
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-fooling=datanoack --dpi-desync-fake-tls=0x00000000 --dpi-desync-fake-tls=! --dpi-desync-fake-tls-mod=rnd,rndsni,dupsid
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakeddisorder --dpi-desync-ttl=1 --dpi-desync-split-pos=1 --dpi-desync-fakedsplit-mod=altorder=1
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakeddisorder --dpi-desync-fooling=badseq --dpi-desync-split-pos=midsld --dpi-desync-fakedsplit-mod=altorder=1
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakeddisorder --dpi-desync-fooling=datanoack --dpi-desync-split-pos=midsld
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=multidisorder --dpi-desync-split-pos=2 --dpi-desync-split-seqovl=1
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=multidisorder --dpi-desync-split-pos=midsld --dpi-desync-split-seqovl=midsld-1
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-autottl=-1 --dpi-desync-fake-tls=0x1603 --dpi-desync-fake-tls=!+2 --dpi-desync-fake-tls-mod=rnd,dupsid,rndsni --dpi-desync-fake-tcp-mod=seq
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-autottl=-3 --dpi-desync-fake-tls-mod=rnd,dupsid,rndsni,padencap
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-autottl=-5
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakeddisorder --dpi-desync-ttl=1 --dpi-desync-autottl=-1 --orig-ttl=1 --orig-mod-start=s1 --orig-mod-cutoff=d1 --dpi-desync-split-pos=1 --dpi-desync-fakedsplit-mod=altorder=1
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakeddisorder --dpi-desync-ttl=1 --dpi-desync-autottl=-2 --dpi-desync-split-pos=1
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakeddisorder --dpi-desync-ttl=1 --dpi-desync-autottl=-3 --dpi-desync-split-pos=midsld --dpi-desync-fakedsplit-mod=altorder=1
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakeddisorder --dpi-desync-ttl=1 --dpi-desync-autottl=-4 --dpi-desync-split-pos=midsld
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakeddisorder --dpi-desync-ttl=1 --dpi-desync-autottl=-5 --dpi-desync-split-pos=midsld
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=syndata,multidisorder --dpi-desync-split-pos=1
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=syndata,multidisorder --dpi-desync-fake-syndata=/cygdrive/c/zid/vendor/zapret-win-bundle/blockcheck/zapret/files/fake/tls_clienthello_iana_org.bin --dpi-desync-split-pos=midsld
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=multidisorder --dpi-desync-split-pos=1
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-fake-tls=0x00000000
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-fake-tls-mod=rnd,dupsid,rndsni,padencap
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-fooling=datanoack --dpi-desync-fake-tls=0x00000000
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakedsplit --dpi-desync-ttl=2 --orig-ttl=1 --orig-mod-start=s1 --orig-mod-cutoff=d1 --dpi-desync-split-pos=1
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fakedsplit --dpi-desync-fooling=badseq --dpi-desync-split-pos=midsld --dpi-desync-fakedsplit-mod=altorder=1
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=hostfakesplit --dpi-desync-ttl=1 --dpi-desync-hostfakesplit-midhost=midsld
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=hostfakesplit --dpi-desync-fooling=badseq
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-autottl=-1 --orig-ttl=1 --orig-mod-start=s1 --orig-mod-cutoff=d1
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-autottl=-2 --dpi-desync-fake-tls=0x1603 --dpi-desync-fake-tls=!+2 --dpi-desync-fake-tls-mod=rnd,dupsid,rndsni --dpi-desync-fake-tcp-mod=seq
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-autottl=-3 --dpi-desync-fake-tls=0x00000000
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1 --dpi-desync-autottl=-4 --dpi-desync-fake-tls-mod=rnd,dupsid,rndsni,padencap
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=hostfakesplit --dpi-desync-ttl=1 --dpi-desync-autottl=-1 --dpi-desync-hostfakesplit-midhost=midsld
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=hostfakesplit --dpi-desync-ttl=1 --dpi-desync-autottl=-2 --dpi-desync-hostfakesplit-mod=altorder=1
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=hostfakesplit --dpi-desync-ttl=1 --dpi-desync-autottl=-3
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=hostfakesplit --dpi-desync-ttl=1 --dpi-desync-autottl=-4 --dpi-desync-hostfakesplit-mod=altorder=1 --dpi-desync-hostfakesplit-midhost=midsld
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=hostfakesplit --dpi-desync-ttl=1 --dpi-desync-autottl=-5
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=syndata
+
+Please note this SUMMARY does not guarantee a magic pill for you to copy/paste and be happy.
+Understanding how strategies work is very desirable.
+This knowledge allows to understand better which strategies to prefer and which to avoid if possible, how to combine strategies.
+Blockcheck does it's best to prioritize good strategies but it's not bullet-proof.
+It was designed not as magic pill maker but as a DPI bypass test tool.

@@ -1,0 +1,35 @@
+{
+  "_doc": "Preset kandidat Indonesia (CLAUDE.md 7). Diturunkan dari laporan komunitas 2022-2024, BELUM dites di 2026. 'https' dan 'http' cuma bagian desync; --wf-*, --filter-*, --hostlist, --new ditambah ConvertTo-ZidWinwsArgument. http null = profil port 80 nggak dipakai.",
+  "presets": [
+    {
+      "id": "P1",
+      "https": "--dpi-desync=multisplit",
+      "http": "--hostcase",
+      "source": "zapret split2 --hostcase, Smartfren/XL"
+    },
+    {
+      "id": "P2",
+      "https": "--dpi-desync=fake --dpi-desync-fooling=badsum",
+      "http": null,
+      "source": "gist Smartfren Mar 2024"
+    },
+    {
+      "id": "P3",
+      "https": "--dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=md5sig",
+      "http": null,
+      "source": "analog GoodbyeDPI -6 --auto-ttl, ISP RST dua arah (IndiHome/Telkomsel/XL/Tri)"
+    },
+    {
+      "id": "P3b",
+      "https": "--dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=badseq",
+      "http": null,
+      "source": "fallback P3"
+    },
+    {
+      "id": "P4",
+      "https": "--dpi-desync=multisplit --dpi-desync-split-pos=1",
+      "http": null,
+      "source": "analog GoodbyeDPI -f 1 -e 1 --native-frag"
+    }
+  ]
+}

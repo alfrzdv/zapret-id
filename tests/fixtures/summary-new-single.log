@@ -1,0 +1,21 @@
+* checking already running DPI bypass processes
+CYGWIN detected
+enabling tcp timestamps
+* SECURE_DNS=1 . using DoH server https://cloudflare-dns.com/dns-query
+
+[attempt 1] - curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=multisplit --dpi-desync-split-pos=1
+AVAILABLE
+
+!!!!! curl_test_https_tls12: working strategy found for ipv4 situs-a.example : winws --dpi-desync=multisplit --dpi-desync-split-pos=1 !!!!!
+
+curl_test_https_tls13: winws strategy for ipv4 situs-a.example not found
+
+
+* SUMMARY
+curl_test_http ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=fake --dpi-desync-fooling=md5sig
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=multisplit --dpi-desync-split-pos=1
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-fake-tls=/cygdrive/c/zid/vendor/zapret-win-bundle/blockcheck/zapret/files/fake/tls_clienthello_iana_org.bin
+curl_test_https_tls13 ipv4 situs-a.example : winws not working
+
+Please note this SUMMARY does not guarantee a magic pill for you to copy/paste and be happy.
+Understanding how strategies work is very desirable.

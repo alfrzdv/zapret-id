@@ -1,0 +1,19 @@
+* checking already running DPI bypass processes
+!!! WARNING. some dpi bypass processes already running !!!
+
+* SUMMARY
+curl_test_http ipv4 situs-a.example : working without bypass
+curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=badseq
+curl_test_https_tls13 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=badseq
+curl_test_http ipv4 situs-b.example : test aborted, no reason to continue. curl code 7 (failed to connect)
+curl_test_https_tls12 ipv4 situs-b.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=badseq
+curl_test_https_tls13 ipv4 situs-b.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=badseq
+
+* COMMON
+curl_test_https_tls12 ipv4 : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=badseq
+curl_test_https_tls13 ipv4 : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=badseq
+
+blockcheck optimizes test sequence. To save time some strategies can be skipped if their test is considered useless.
+Current scan level was "quick".
+
+Please note this SUMMARY does not guarantee a magic pill for you to copy/paste and be happy.

@@ -1,0 +1,19 @@
+{
+  "_doc": "Tanda jawaban/halaman blokir (CLAUDE.md 6 & 9). Dipakai Test-ZidSite. Tambahin kalau nemu yang baru, catat sumber + tanggal di CLAUDE.md 13.",
+  "dnsBlockIps": [
+    "103.155.26.29",
+    "103.94.168.168",
+    "158.140.186.3",
+    "202.3.218.137",
+    "103.145.125.18",
+    "202.169.44.80"
+  ],
+  "dnsBlockCnames": [
+    "internetpositif.id",
+    "internetsehatku.com"
+  ],
+  "httpBlockHosts": [
+    "lamanlabuh.aduankonten.id",
+    "internetbaik.telkomsel.com"
+  ]
+}

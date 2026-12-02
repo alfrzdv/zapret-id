@@ -1,0 +1,6 @@
+* checking already running DPI bypass processes
+CYGWIN detected
+enabling tcp timestamps
+- curl_test_https_tls12 ipv4 situs-a.example : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=fake --dpi-desync-ttl=1
+
+terminating...

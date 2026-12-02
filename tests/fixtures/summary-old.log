@@ -1,0 +1,6 @@
+* SUMMARY
+ipv4 situs-a.example curl_test_http : winws --wf-l3=ipv4 --wf-tcp=80 --dpi-desync=split2 --hostcase
+ipv4 situs-a.example curl_test_https_tls12 : winws --wf-l3=ipv4 --wf-tcp=443 --dpi-desync=split2
+ipv4 situs-a.example curl_test_https_tls13 : tpws --split-pos=1
+
+Please note this SUMMARY does not guarantee a magic pill for you to copy/paste and be happy.

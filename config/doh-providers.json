@@ -1,0 +1,46 @@
+{
+  "_doc": "Kandidat DoH, urutan = prioritas probe (CLAUDE.md 6). template null = provider bawaan Windows; template-nya dibaca runtime pakai Get-DnsClientDohServerAddress, jangan di-hardcode. ipv6 cuma dipasang kalau adapter punya konektivitas/DNS IPv6.",
+  "default": "cloudflare-security",
+  "providers": [
+    {
+      "id": "cloudflare-security",
+      "ipv4": ["1.1.1.2", "1.0.0.2"],
+      "ipv6": ["2606:4700:4700::1112", "2606:4700:4700::1002"],
+      "template": "https://security.cloudflare-dns.com/dns-query",
+      "builtin": false,
+      "note": "default: ada filter malware/phishing, penting karena filter TrustPositif ikut ke-bypass"
+    },
+    {
+      "id": "quad9",
+      "ipv4": ["9.9.9.9", "149.112.112.112"],
+      "ipv6": ["2620:fe::fe", "2620:fe::9"],
+      "template": null,
+      "builtin": true,
+      "note": "149.112.112.112 dilaporkan lolos blackhole Moratel"
+    },
+    {
+      "id": "adguard",
+      "ipv4": ["94.140.14.14", "94.140.15.15"],
+      "ipv6": ["2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"],
+      "template": "https://dns.adguard-dns.com/dns-query",
+      "builtin": false,
+      "note": ""
+    },
+    {
+      "id": "cloudflare",
+      "ipv4": ["1.1.1.1", "1.0.0.1"],
+      "ipv6": ["2606:4700:4700::1111", "2606:4700:4700::1001"],
+      "template": null,
+      "builtin": true,
+      "note": "Komdigi pernah ngancam blok Cloudflare (Nov 2025)"
+    },
+    {
+      "id": "google",
+      "ipv4": ["8.8.8.8", "8.8.4.4"],
+      "ipv6": ["2001:4860:4860::8888", "2001:4860:4860::8844"],
+      "template": null,
+      "builtin": true,
+      "note": "sering diblok di Smartfren/Moratel"
+    }
+  ]
+}

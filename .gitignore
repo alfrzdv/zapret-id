@@ -1,0 +1,6 @@
+# Bundle zapret hasil `zid setup`, diverifikasi ulang tiap download.
+vendor/
+
+# Output Pester kalau diaktifin.
+testResults.xml
+coverage.xml
